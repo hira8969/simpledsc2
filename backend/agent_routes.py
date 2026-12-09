@@ -1,5 +1,6 @@
 """Agent portal routes for SimplDSC."""
 import base64
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from pydantic import BaseModel, EmailStr
@@ -7,7 +8,7 @@ from pydantic import BaseModel, EmailStr
 from core import (db, new_id, now_iso, clean, gen_order_id, gen_invoice_no,
                   gen_simpldsc_id, gen_agent_code, notify, audit)
 from security import (hash_password, verify_password, make_token,
-                      get_current_agent, client_ip)
+                      get_current_agent, client_ip, validate_uploaded_file)
 
 agent_router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -210,10 +211,16 @@ async def agent_register(payload: AgentRegisterReq):
 
 
 @agent_router.post("/login")
-async def agent_login(payload: AgentLoginReq):
+async def agent_login(payload: AgentLoginReq, request: Request):
     ident = payload.identifier.strip()
     if not ident or not payload.password:
         raise HTTPException(400, "Identifier and password required")
+
+    ip = client_ip(request)
+    since = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    fails = await db.agent_login_attempts.count_documents({"identifier": ident.lower(), "ok": False, "at": {"$gt": since}})
+    if fails >= 5:
+        raise HTTPException(429, "Too many failed login attempts. Please try again in 15 minutes.")
 
     agent = await db.agents.find_one({
         "$or": [
@@ -223,14 +230,18 @@ async def agent_login(payload: AgentLoginReq):
             {"agentCode": ident},
         ]
     })
-    if not agent or not verify_password(payload.password, agent.get("password", "")):
+    ok = bool(agent and verify_password(payload.password, agent.get("password", "")))
+    await db.agent_login_attempts.insert_one({"identifier": ident.lower(), "ok": ok, "ip": ip, "at": now_iso()})
+    if not ok:
         raise HTTPException(401, "Invalid mobile/code or password")
 
     if agent.get("status") == "Suspended":
         raise HTTPException(403, "Your agent account has been suspended. Please contact support.")
 
     token = make_token(agent["id"], "agent", {"code": agent["agentCode"]})
-    return {"ok": True, "token": token, "agent": clean(agent)}
+    safe_agent = clean(agent)
+    safe_agent.pop("password", None)
+    return {"ok": True, "token": token, "agent": safe_agent}
 
 
 @agent_router.get("/me")
@@ -551,13 +562,8 @@ async def agent_upload_client_doc(
     if not order:
         raise HTTPException(404, "Order not found or not registered under your agent code")
 
-    allowed = {"application/pdf", "image/jpeg", "image/jpg", "image/png"}
-    if file.content_type not in allowed:
-        raise HTTPException(400, "Unsupported file format. Please upload PDF, JPG, or PNG.")
-
     content = await file.read()
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(400, "File size exceeds 5MB limit")
+    safe_filename = validate_uploaded_file(content, file.content_type, file.filename)
 
     b64 = base64.b64encode(content).decode()
     # Delete previous document of same type
@@ -573,7 +579,7 @@ async def agent_upload_client_doc(
         "userId": order["userId"],
         "simplDscId": order.get("simplDscId"),
         "documentType": documentType,
-        "fileName": file.filename,
+        "fileName": safe_filename,
         "contentType": file.content_type,
         "data": b64,
         "uploadedAt": now_iso(),

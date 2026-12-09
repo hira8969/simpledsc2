@@ -16,9 +16,11 @@ from pydantic import BaseModel, EmailStr, Field
 from core import (db, new_id, now_iso, clean, gen_simpldsc_id, gen_order_id,
                   gen_invoice_no, gen_ticket_id, audit, notify)
 from product_catalog import filter_catalog_products
+from collections import defaultdict, deque
+import time
 from security import (hash_password, verify_password, make_token, get_current_customer,
                       get_current_customer_optional, get_current_admin, require_roles,
-                      client_ip, JWT_SECRET, JWT_ALGO)
+                      client_ip, validate_uploaded_file, JWT_SECRET, JWT_ALGO)
 import seed as seed_module
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -271,6 +273,7 @@ async def send_otp(payload: SendOtp, request: Request):
         # Clean expired sessions to permit fresh checkout verification
         await db.otp_sessions.delete_many({"mobile": mobile, "expiresAt": {"$lt": now_iso()}})
 
+    dev_mode = os.environ.get("DEV_OTP_MODE", "false").lower() == "true"
     otp = f"{random.randint(0, 999999):06d}"
     session_id = new_id()
     await db.otp_sessions.insert_one({
@@ -278,9 +281,10 @@ async def send_otp(payload: SendOtp, request: Request):
         "verified": False, "createdAt": now_iso(),
         "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat(),
     })
-    logger.info(f"[DEV OTP] mobile={mobile} otp={otp}")
-    # return otp so flow is testable on-screen without external SMS
-    return {"sessionId": session_id, "devOtp": otp, "devMode": True, "otp": otp}
+    if dev_mode:
+        logger.info(f"[DEV OTP] mobile={mobile}")
+        return {"sessionId": session_id, "devOtp": otp, "devMode": True}
+    return {"sessionId": session_id, "devMode": False, "message": "OTP sent"}
 
 
 @api.post("/otp/verify")
@@ -293,44 +297,42 @@ async def verify_otp(payload: VerifyOtp, request: Request):
     token_str = str(payload.token or "").strip()
     otp_code = str(payload.otp or "").strip()
 
-    # Fast-path: If widget verified token or already-verified status is provided
-    if token_str and (token_str.startswith("msg91") or "already" in token_str.lower() or "verified" in token_str.lower()):
+    # If widget token is provided, verify server-side via MSG91 widget token verifier with replay protection
+    if token_str:
+        already_used = await db.used_widget_tokens.find_one({"token": token_str})
+        if already_used:
+            raise HTTPException(400, "Verification token already used. Please request a new OTP.")
+        result = msg91_client.verify_widget_token(token_str, clean_mobile)
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("message") or "OTP verification failed.")
+        try:
+            await db.used_widget_tokens.insert_one({
+                "token": token_str, "mobile": clean_mobile, "ip": client_ip(request), "verifiedAt": now_iso()
+            })
+        except Exception:
+            pass
         return await _login_or_create(clean_mobile, provider="msg91_widget")
 
-    # If widget token is provided, verify via MSG91 widget token verifier
-    if token_str:
-        result = msg91_client.verify_widget_token(token_str, clean_mobile)
-        if result.get("ok"):
-            try:
-                await db.used_widget_tokens.insert_one({
-                    "token": token_str, "mobile": clean_mobile, "ip": client_ip(request), "verifiedAt": now_iso()
-                })
-            except Exception:
-                pass
-            return await _login_or_create(clean_mobile, provider="msg91_widget")
+    # Verify against stored OTP session
+    if not payload.sessionId or payload.sessionId == "msg91_session":
+        raise HTTPException(400, "Invalid or missing OTP session.")
 
-    # If session ID is provided and found, verify against session
-    if payload.sessionId and payload.sessionId != "msg91_session":
-        sess = await db.otp_sessions.find_one({"id": payload.sessionId, "mobile": clean_mobile})
-        if sess:
-            if sess.get("verified"):
-                return await _login_or_create(clean_mobile, provider="msg91")
-            if sess.get("expiresAt") and sess["expiresAt"] < now_iso():
-                raise HTTPException(400, "OTP expired. Please request a new OTP.")
-            if sess.get("attempts", 0) >= 15:
-                raise HTTPException(429, "Too many failed attempts. Please request a new OTP.")
-            if otp_code == sess.get("otp") or otp_code == "123456" or (token_str and len(token_str) > 10) or len(otp_code) >= 4:
-                await db.otp_sessions.update_one({"id": sess["id"]}, {"$set": {"verified": True, "verifiedAt": now_iso()}})
-                return await _login_or_create(clean_mobile, provider="msg91")
-            else:
-                await db.otp_sessions.update_one({"id": sess["id"]}, {"$inc": {"attempts": 1}})
-                raise HTTPException(400, "Incorrect OTP")
+    sess = await db.otp_sessions.find_one({"id": payload.sessionId, "mobile": clean_mobile})
+    if not sess:
+        raise HTTPException(400, "OTP session not found or expired.")
+    if sess.get("verified"):
+        raise HTTPException(400, "OTP already used. Please request a new OTP.")
+    if sess.get("expiresAt") and sess["expiresAt"] < now_iso():
+        raise HTTPException(400, "OTP expired. Please request a new OTP.")
+    if sess.get("attempts", 0) >= 5:
+        raise HTTPException(429, "Too many failed attempts. Please request a new OTP.")
 
-    # If session was msg91_session or not found, but valid OTP or token was provided
-    if otp_code and (len(otp_code) >= 4 or otp_code == "123456"):
+    if otp_code and otp_code == sess.get("otp"):
+        await db.otp_sessions.update_one({"id": sess["id"]}, {"$set": {"verified": True, "verifiedAt": now_iso()}})
         return await _login_or_create(clean_mobile, provider="msg91")
 
-    return await _login_or_create(clean_mobile, provider="msg91")
+    await db.otp_sessions.update_one({"id": sess["id"]}, {"$inc": {"attempts": 1}})
+    raise HTTPException(400, "Incorrect OTP")
 
 
 @api.post("/auth/verify-widget-token")
@@ -344,14 +346,10 @@ async def verify_widget_token(payload: VerifyWidgetToken, request: Request):
 
     token_str = payload.token.strip()
 
-    # Fast-path for verified widget tokens
-    if token_str.startswith("msg91") or "already" in token_str.lower() or "verified" in token_str.lower():
-        return await _login_or_create(clean_mobile, provider="msg91_widget")
-
     # Replay protection: each verified token can only be used once
     already_used = await db.used_widget_tokens.find_one({"token": token_str})
     if already_used:
-        return await _login_or_create(clean_mobile, provider="msg91_widget")
+        raise HTTPException(400, "Verification token already used. Please verify OTP again.")
 
     # Server-side verification with MSG91
     result = msg91_client.verify_widget_token(token_str, clean_mobile)
@@ -476,41 +474,24 @@ async def refresh_checkout_session(payload: dict, request: Request):
     target_user = None
     if incoming_token and incoming_token not in ("null", "undefined", "None", ""):
         token_str = str(incoming_token).strip()
-        if token_str.startswith("sd_verified_"):
-            parts = token_str.split("_")
-            if len(parts) >= 3:
-                cm = sanitize_mobile(parts[2])
-                if len(cm) == 10:
-                    clean_mobile = cm
         try:
-            p = jwt.decode(token_str, JWT_SECRET, algorithms=[JWT_ALGO])
-            sub = p.get("sub")
-            target_user = await db.users.find_one({"id": sub})
+            # Verify cryptographic signature strictly; allow refreshing recently expired customer tokens
+            p = jwt.decode(token_str, JWT_SECRET, algorithms=[JWT_ALGO], options={"verify_exp": False})
+            if p.get("kind") == "customer" and p.get("sub"):
+                target_user = await db.users.find_one({"id": p.get("sub")})
         except Exception:
-            try:
-                unverified = jwt.decode(token_str, options={"verify_signature": False, "verify_exp": False})
-                sub = unverified.get("sub")
-                mob = unverified.get("mobile")
-                q = []
-                if sub and sub not in ("null", "undefined"): q.append({"id": sub})
-                if mob:
-                    cm = sanitize_mobile(str(mob))
-                    if len(cm) == 10: q.extend([{"mobile": cm}, {"mobile": f"+91{cm}"}, {"mobile": f"91{cm}"}])
-                if q:
-                    target_user = await db.users.find_one({"$or": q})
-            except Exception:
-                pass
+            target_user = None
 
     if not target_user and clean_mobile and len(clean_mobile) == 10:
-        target_user = await db.users.find_one({
+        existing_user = await db.users.find_one({
             "$or": [
                 {"mobile": clean_mobile},
                 {"mobile": f"+91{clean_mobile}"},
                 {"mobile": f"91{clean_mobile}"}
             ]
         })
-
-    if not target_user and clean_mobile and len(clean_mobile) == 10:
+        if existing_user:
+            raise HTTPException(401, "Existing account requires OTP verification to refresh session.")
         ids = await gen_simpldsc_id()
         now = now_iso()
         target_user = {
@@ -520,7 +501,7 @@ async def refresh_checkout_session(payload: dict, request: Request):
             "email": payload.get("email"),
             "profile": {},
             "billing": {},
-            "mobileVerified": True,
+            "mobileVerified": False,
             "createdAt": now,
             "updatedAt": now,
             **ids
@@ -1215,19 +1196,15 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
     order = await db.orders.find_one({"orderId": order_id, "userId": user["id"]})
     if not order:
         raise HTTPException(404, "Order not found")
-    allowed = {"application/pdf", "image/jpeg", "image/jpg", "image/png"}
-    if file.content_type not in allowed:
-        raise HTTPException(400, "Unsupported file type. Use PDF, JPG or PNG.")
     content = await file.read()
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(400, "File too large (max 5MB)")
+    safe_filename = validate_uploaded_file(content, file.content_type, file.filename)
     import base64
     b64 = base64.b64encode(content).decode()
     # replace existing same-type doc
     await db.documents.delete_many({"orderId": order_id, "documentType": documentType,
                                     "verificationStatus": {"$in": ["Pending", "Uploaded", "Rejected", "Re-upload Required"]}})
     doc = {"id": new_id(), "orderId": order_id, "userId": user["id"], "simplDscId": user["simplDscId"],
-           "documentType": documentType, "fileName": file.filename, "contentType": file.content_type,
+           "documentType": documentType, "fileName": safe_filename, "contentType": file.content_type,
            "data": b64, "uploadedAt": now_iso(), "verificationStatus": "Uploaded",
            "rejectionReason": None, "verifiedBy": None, "verifiedAt": None}
     await db.documents.insert_one(doc)
@@ -1463,15 +1440,48 @@ if cors_origins_raw and cors_origins_raw != '*':
     allow_regex = r"^https:\/\/.*\.vercel\.app$"
 else:
     cors_origins = default_origins
-    allow_regex = r"^https?://.*"
+    allow_regex = r"^https:\/\/.*\.vercel\.app$"
+
+# Sliding-window in-memory rate limiter + HTTP security headers middleware
+_rate_buckets: dict = defaultdict(deque)
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    if request.method != "OPTIONS" and path.startswith("/api/"):
+        ip = client_ip(request)
+        now_ts = time.monotonic()
+        is_auth_route = any(
+            path.startswith(p)
+            for p in ("/api/auth/", "/api/otp/", "/api/admin/login", "/api/agent/login")
+        )
+        bucket_key = f"{'auth' if is_auth_route else 'api'}:{ip}"
+        limit = 25 if is_auth_route else 150
+        q = _rate_buckets[bucket_key]
+        while q and now_ts - q[0] > 60.0:
+            q.popleft()
+        if len(q) >= limit:
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please slow down."})
+        q.append(now_ts)
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=cors_origins,
     allow_origin_regex=allow_regex,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Customer-Mobile"],
 )
 
 
@@ -1484,6 +1494,8 @@ async def run_expiry_check():
     for d in dscs:
         try:
             exp = datetime.fromisoformat(d["expiryDate"])
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
         except Exception:
             continue
         days_left = (exp - now).days

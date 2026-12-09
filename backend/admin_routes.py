@@ -1,6 +1,7 @@
 """Admin + staff routes."""
 import io
 import csv
+import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query
@@ -83,9 +84,10 @@ async def dashboard(admin: dict = Depends(get_current_admin)):
 async def admin_customers(search: str = "", admin: dict = Depends(get_current_admin)):
     q = {}
     if search:
-        q = {"$or": [{"name": {"$regex": search, "$options": "i"}},
-                     {"mobile": {"$regex": search}}, {"email": {"$regex": search, "$options": "i"}},
-                     {"simplDscId": {"$regex": search, "$options": "i"}}]}
+        safe_search = re.escape(search.strip()[:100])
+        q = {"$or": [{"name": {"$regex": safe_search, "$options": "i"}},
+                     {"mobile": {"$regex": safe_search}}, {"email": {"$regex": safe_search, "$options": "i"}},
+                     {"simplDscId": {"$regex": safe_search, "$options": "i"}}]}
     users = await db.users.find(q, {"_id": 0}).sort("createdAt", -1).to_list(1000)
     for u in users:
         u["orderCount"] = await db.orders.count_documents({"userId": u["id"]})
@@ -120,10 +122,11 @@ async def admin_orders(search: str = "", orderStatus: str = "", paymentStatus: s
     if documentStatus:
         q["documentStatus"] = documentStatus
     if search:
-        q["$or"] = [{"orderId": {"$regex": search, "$options": "i"}},
-                    {"simplDscId": {"$regex": search, "$options": "i"}},
-                    {"customerName": {"$regex": search, "$options": "i"}},
-                    {"mobile": {"$regex": search}}, {"email": {"$regex": search, "$options": "i"}}]
+        safe_search = re.escape(search.strip()[:100])
+        q["$or"] = [{"orderId": {"$regex": safe_search, "$options": "i"}},
+                    {"simplDscId": {"$regex": safe_search, "$options": "i"}},
+                    {"customerName": {"$regex": safe_search, "$options": "i"}},
+                    {"mobile": {"$regex": safe_search}}, {"email": {"$regex": safe_search, "$options": "i"}}]
     return await db.orders.find(q, {"_id": 0}).sort("createdAt", -1).to_list(1000)
 
 @admin_router.get("/admin/orders/{order_id}")
@@ -539,10 +542,11 @@ async def admin_dscs(search: str = "", status: str = "", admin: dict = Depends(g
     if status:
         q["status"] = status
     if search:
-        q["$or"] = [{"simplDscId": {"$regex": search, "$options": "i"}},
-                    {"certificateNumber": {"$regex": search, "$options": "i"}},
-                    {"orderId": {"$regex": search, "$options": "i"}},
-                    {"dscType": {"$regex": search, "$options": "i"}}]
+        safe_search = re.escape(search.strip()[:100])
+        q["$or"] = [{"simplDscId": {"$regex": safe_search, "$options": "i"}},
+                    {"certificateNumber": {"$regex": safe_search, "$options": "i"}},
+                    {"orderId": {"$regex": safe_search, "$options": "i"}},
+                    {"dscType": {"$regex": safe_search, "$options": "i"}}]
     return await db.dscs.find(q, {"_id": 0}).sort("createdAt", -1).to_list(2000)
 
 @admin_router.get("/admin/expiry-dashboard")
@@ -803,7 +807,7 @@ async def export_csv(entity: str, admin: dict = Depends(get_current_admin)):
 # ---------- GLOBAL SEARCH ----------
 @admin_router.get("/admin/search")
 async def global_search(q: str, admin: dict = Depends(get_current_admin)):
-    rx = {"$regex": q, "$options": "i"}
+    rx = {"$regex": re.escape(q.strip()[:100]), "$options": "i"}
     return {
         "customers": await db.users.find({"$or": [{"name": rx}, {"mobile": rx}, {"email": rx}, {"simplDscId": rx}]}, {"_id": 0}).to_list(20),
         "orders": await db.orders.find({"$or": [{"orderId": rx}, {"simplDscId": rx}, {"customerName": rx}, {"mobile": rx}]}, {"_id": 0}).to_list(20),
@@ -849,7 +853,7 @@ async def admin_update_agent_payout(pid: str, payload: dict, request: Request, a
 async def admin_get_agents(search: str = "", admin: dict = Depends(get_current_admin)):
     q = {}
     if search:
-        rx = {"$regex": search, "$options": "i"}
+        rx = {"$regex": re.escape(search.strip()[:100]), "$options": "i"}
         q["$or"] = [{"name": rx}, {"agentCode": rx}, {"mobile": rx}, {"email": rx}, {"business": rx}]
     agents = await db.agents.find(q, {"_id": 0, "password": 0}).sort("createdAt", -1).to_list(1000)
 
