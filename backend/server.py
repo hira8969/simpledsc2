@@ -1235,6 +1235,8 @@ def _dsc_status(d: dict) -> str:
         return d["status"]
     try:
         exp = datetime.fromisoformat(d["expiryDate"])
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
     except Exception:
         return d.get("status", "Active")
     now = datetime.now(timezone.utc)
