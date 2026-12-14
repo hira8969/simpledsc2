@@ -135,8 +135,16 @@ export function validateApplicantDetails(applicant = {}, { product = null, pinSt
   };
 }
 
-export function validateRequiredDocs(requiredDocs = [], uploaded = {}) {
-  const missing = (requiredDocs || []).filter((docName) => !uploaded?.[docName]);
+export const MANDATORY_DOCS = [
+  "Applicant PAN Card",
+  "Applicant Aadhaar Card / Passport",
+];
+
+export const OPTIONAL_DOCS = ["Additional Document"];
+
+export function validateRequiredDocs(requiredDocs = MANDATORY_DOCS, uploaded = {}) {
+  const mandatory = requiredDocs && requiredDocs.length > 0 ? requiredDocs : MANDATORY_DOCS;
+  const missing = mandatory.filter((docName) => !uploaded?.[docName]);
   return {
     valid: missing.length === 0,
     missing,

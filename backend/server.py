@@ -92,9 +92,12 @@ import cashfree_client
 # ------- MSG91 SMS OTP Gateway (SendOTP v5 API) -------
 import msg91_client
 
-ORDER_STATUSES = ["Payment Pending", "Payment Successful", "Documents Pending", "Documents Received",
+ORDER_STATUSES = ["Payment Pending", "Payment Successful", "Payment Failed", "Documents Pending", "Documents Received",
                   "Under Verification", "Documents Verified", "Documents Rejected", "Re-upload Required",
                   "DSC Processing", "DSC Ready", "Completed", "Cancelled", "Refunded"]
+
+STANDARD_MANDATORY_DOCS = ["Applicant PAN Card", "Applicant Aadhaar Card / Passport"]
+STANDARD_OPTIONAL_DOCS = ["Additional Document"]
 
 
 # ================= MODELS =================
@@ -760,10 +763,12 @@ async def _execute_payment_success(order: dict, payment_id: str, payment_method:
     }
     await db.invoices.insert_one(invoice)
 
+    uploaded_types = await db.documents.distinct("documentType", {"orderId": order["orderId"]})
+    all_docs_uploaded = all(t in uploaded_types for t in STANDARD_MANDATORY_DOCS)
     await db.orders.update_one({"id": order["id"]}, {"$set": {
         "paymentStatus": "Payment Successful",
-        "orderStatus": "Documents Pending",
-        "documentStatus": "Pending",
+        "orderStatus": "Documents Received" if all_docs_uploaded else "Documents Pending",
+        "documentStatus": "Uploaded" if all_docs_uploaded else "Pending",
         "workflowStage": "Payment Successful",
         "invoiceNo": inv_no,
         "paymentGateway": "cashfree",
@@ -933,7 +938,7 @@ async def create_order(payload: CreateOrderReq, request: Request, user: Optional
         "cashfreeOrderId": cf_order.get("cf_order_id") or order_id,
         "paymentSessionId": cf_order.get("payment_session_id"),
         "razorpayOrderId": cf_order.get("cf_order_id") or order_id,
-        "requiredDocuments": product.get("requiredDocuments", []),
+        "requiredDocuments": STANDARD_MANDATORY_DOCS,
         "applicant": payload.applicant, "shipping": {**payload.shipping, "deliveryStatus": "Not Dispatched"},
         "dscId": None, "createdAt": now_iso(), "updatedAt": now_iso(),
     }
@@ -1006,7 +1011,12 @@ async def verify_payment_by_id(order_id: str, user: dict = Depends(get_current_c
         elif status == "ACTIVE":
             return {"ok": False, "status": "PENDING", "message": "Payment is pending or customer has not completed checkout."}
         else:
-            await db.orders.update_one({"id": order["id"]}, {"$set": {"paymentStatus": "Payment Failed", "updatedAt": now_iso()}})
+            await db.orders.update_one({"id": order["id"]}, {"$set": {
+                "paymentStatus": "Payment Failed",
+                "orderStatus": "Payment Failed",
+                "workflowStage": "Payment Unsuccessful",
+                "updatedAt": now_iso(),
+            }})
             await notify("customer", user["id"], "payment_failed", "Payment Failed",
                          f"Payment for order {order['orderId']} failed with status {status}.", "order", order["orderId"])
             return {"ok": False, "status": status, "message": f"Payment status: {status}"}
@@ -1139,7 +1149,12 @@ async def verify_payment(payload: VerifyPaymentReq, user: dict = Depends(get_cur
             res = await _execute_payment_success(order, payment_id=payment_id, payment_method=str(payment_method))
             return res
         else:
-            await db.orders.update_one({"id": order["id"]}, {"$set": {"paymentStatus": "Payment Failed", "updatedAt": now_iso()}})
+            await db.orders.update_one({"id": order["id"]}, {"$set": {
+                "paymentStatus": "Payment Failed",
+                "orderStatus": "Payment Failed",
+                "workflowStage": "Payment Unsuccessful",
+                "updatedAt": now_iso(),
+            }})
             await notify("customer", user["id"], "payment_failed", "Payment Failed",
                          f"Payment for order {order['orderId']} could not be verified.", "order", order["orderId"])
             raise HTTPException(400, f"Payment verification failed: order status is {status}")
@@ -1216,13 +1231,23 @@ async def cashfree_webhook(request: Request):
         logger.info(f"[Cashfree Webhook] Successfully processed PAYMENT_SUCCESS for order {order_id}")
     elif event_type in ("PAYMENT_FAILED_WEBHOOK", "payment.failed"):
         if order.get("paymentStatus") != "Payment Successful":
-            await db.orders.update_one({"id": order["id"]}, {"$set": {"paymentStatus": "Payment Failed", "updatedAt": now_iso()}})
+            await db.orders.update_one({"id": order["id"]}, {"$set": {
+                "paymentStatus": "Payment Failed",
+                "orderStatus": "Payment Failed",
+                "workflowStage": "Payment Unsuccessful",
+                "updatedAt": now_iso(),
+            }})
             await notify("customer", order["userId"], "payment_failed", "Payment Failed",
                          f"Payment for order {order_id} failed.", "order", order_id)
             logger.info(f"[Cashfree Webhook] Processed PAYMENT_FAILED for order {order_id}")
     elif event_type in ("PAYMENT_USER_DROPPED_WEBHOOK",):
         if order.get("paymentStatus") != "Payment Successful":
-            await db.orders.update_one({"id": order["id"]}, {"$set": {"paymentStatus": "Payment Dropped", "updatedAt": now_iso()}})
+            await db.orders.update_one({"id": order["id"]}, {"$set": {
+                "paymentStatus": "Payment Dropped",
+                "orderStatus": "Payment Failed",
+                "workflowStage": "Payment Unsuccessful",
+                "updatedAt": now_iso(),
+            }})
             logger.info(f"[Cashfree Webhook] Processed USER_DROPPED for order {order_id}")
 
     return {"status": "processed", "type": event_type, "orderId": order_id}
@@ -1270,14 +1295,24 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
            "rejectionReason": None, "verifiedBy": None, "verifiedAt": None}
     await db.documents.insert_one(doc)
     # update order doc status and restart workflow from the beginning on re-upload
-    reqd = order.get("requiredDocuments", [])
     uploaded_types = await db.documents.distinct("documentType", {"orderId": order_id})
-    all_up = all(t in uploaded_types for t in reqd) if reqd else True
+    has_pan = any(t in uploaded_types for t in ("Applicant PAN Card", "PAN Card", "Director PAN", "Director / Partner PAN", "Authorized Signatory PAN & Aadhaar"))
+    has_aadhaar = any(t in uploaded_types for t in ("Applicant Aadhaar Card / Passport", "Aadhaar Card", "Authorized Signatory PAN & Aadhaar", "Signatory Identity Proof"))
+    all_up = has_pan and has_aadhaar
     new_status = "Documents Received" if all_up else "Documents Pending"
-    next_stage = "Documents Submitted" if order.get("paymentStatus") == "Payment Successful" else "Application Created"
-    await db.orders.update_one({"id": order["id"]}, {"$set": {
-        "documentStatus": "Uploaded" if all_up else "Pending", "orderStatus": new_status,
-        "workflowStage": next_stage, "updatedAt": now_iso()}})
+    order_updates = {
+        "documentStatus": "Uploaded" if all_up else "Pending",
+        "orderStatus": new_status,
+        "requiredDocuments": STANDARD_MANDATORY_DOCS,
+        "updatedAt": now_iso(),
+    }
+    if is_reupload or order.get("paymentStatus") != "Payment Successful":
+        next_stage = "Documents Submitted"
+        order_updates["workflowStage"] = next_stage
+    else:
+        next_stage = order.get("workflowStage") or "Documents Submitted"
+
+    await db.orders.update_one({"id": order["id"]}, {"$set": order_updates})
     if is_reupload:
         await db.order_status_history.insert_one({
             "id": new_id(),
@@ -1294,6 +1329,41 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
                  f"{documentType} uploaded for order {order_id}.", "order", order_id)
     d = clean(doc); d.pop("data", None)
     return {"document": d}
+
+
+@api.post("/customer/orders/{order_id}/refund-request")
+async def customer_request_refund(order_id: str, payload: Optional[dict] = None, user: dict = Depends(get_current_customer)):
+    order = await db.orders.find_one({"orderId": order_id, "userId": user["id"]})
+    if not order:
+        raise HTTPException(404, "Order not found")
+    if order.get("paymentStatus") != "Payment Successful":
+        raise HTTPException(400, "Refund can only be requested for paid orders.")
+    if order.get("orderStatus") in ("Refunded", "Completed", "Cancelled"):
+        raise HTTPException(400, f"Refund cannot be requested for {order.get('orderStatus')} orders.")
+    if order.get("refundRequested"):
+        return {"ok": True, "alreadyRequested": True, "order": clean(order)}
+
+    reason = str((payload or {}).get("reason") or "Customer requested refund").strip()[:300]
+    now = now_iso()
+    await db.orders.update_one({"id": order["id"]}, {"$set": {
+        "refundRequested": True,
+        "refundRequestReason": reason,
+        "refundRequestedAt": now,
+        "updatedAt": now,
+    }})
+    await db.order_status_history.insert_one({
+        "id": new_id(),
+        "orderId": order_id,
+        "oldStatus": order.get("orderStatus"),
+        "newStatus": "Refund Requested",
+        "changedBy": user.get("mobile") or user["id"],
+        "timestamp": now,
+        "notes": reason,
+    })
+    await notify("staff", "all", "refund_requested", "Refund Requested",
+                 f"Customer {user.get('name')} requested refund for order {order_id}: {reason}", "order", order_id)
+    updated = clean(await db.orders.find_one({"id": order["id"]}))
+    return {"ok": True, "order": updated}
 
 
 # ================= DSCs / RENEWAL =================

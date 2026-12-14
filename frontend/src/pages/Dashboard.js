@@ -16,7 +16,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cleanPan, validateCustomerProfile } from "@/lib/validators";
+import { usePurchase } from "@/context/PurchaseContext";
+import { MANDATORY_DOCS, OPTIONAL_DOCS, cleanPan, validateCustomerProfile } from "@/lib/validators";
+import { getLatestCheckoutDraft, clearCheckoutDraft } from "@/lib/checkoutDraftStorage";
 import {
   LayoutDashboard, Package, FileText, ShieldCheck, Receipt, RefreshCw, LifeBuoy,
   User, Bell, LogOut, Upload, ChevronRight, Clock, AlertTriangle, Menu,
@@ -44,8 +46,20 @@ const NAV = [
 
 export default function Dashboard() {
   const { user, logout, loading } = useAuth();
+  const { startPurchase } = usePurchase();
   const nav = useNavigate();
   const loc = useLocation();
+  const [pendingDraft, setPendingDraft] = useState(() => getLatestCheckoutDraft());
+
+  useEffect(() => {
+    const syncDraft = () => setPendingDraft(getLatestCheckoutDraft());
+    window.addEventListener("focus", syncDraft);
+    const id = setInterval(syncDraft, 1500);
+    return () => {
+      window.removeEventListener("focus", syncDraft);
+      clearInterval(id);
+    };
+  }, []);
 
   const getTabFromPath = (pathname) => {
     const sub = pathname.replace(/^\/client\/?/, "").replace(/^\/dashboard\/?/, "").split("/")[0];
@@ -210,6 +224,13 @@ export default function Dashboard() {
                 <Stat label="Pending Documents" value={pendingDocs} icon={FileText} color="rose" />
                 <Stat label="Total Orders" value={orders.length} icon={Package} color="purple" />
               </div>
+              {pendingDraft && (
+                <PendingCheckoutBanner
+                  draft={pendingDraft}
+                  onResume={() => startPurchase(pendingDraft.product)}
+                  onDiscard={() => { clearCheckoutDraft(pendingDraft.product); setPendingDraft(null); }}
+                />
+              )}
               <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card title="Recent Orders" action={() => switchTab("orders")}>
                   {orders.slice(0, 4).map((o) => (
@@ -246,6 +267,13 @@ export default function Dashboard() {
               }
             >
               <div className="space-y-3">
+                {pendingDraft && (
+                  <PendingCheckoutBanner
+                    draft={pendingDraft}
+                    onResume={() => startPurchase(pendingDraft.product)}
+                    onDiscard={() => { clearCheckoutDraft(pendingDraft.product); setPendingDraft(null); }}
+                  />
+                )}
                 {orders.map((o) => (
                   <div key={o.orderId} data-testid={`order-item-${o.orderId}`} onClick={() => setOpenOrder(o)}
                     className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 cursor-pointer hover:border-purple-300 transition-colors">
@@ -384,8 +412,42 @@ function DscCard({ dsc, onRenewed }) {
   );
 }
 
+function PendingCheckoutBanner({ draft, onResume, onDiscard }) {
+  if (!draft?.product) return null;
+  const completedLabel =
+    draft.step >= 2
+      ? "Application Created ✓ · Documents Uploaded ✓ · Next: Payment"
+      : "Application Created ✓ · Next: Upload Documents";
+  return (
+    <div
+      data-testid="resume-checkout-banner"
+      className="mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-200 bg-gradient-to-r from-purple-50 to-indigo-50 p-4 shadow-xs"
+    >
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-purple-700">Incomplete DSC Application</p>
+        <p className="text-sm font-bold text-navy-900 mt-0.5">{draft.product.name}</p>
+        <p className="text-xs text-emerald-700 font-semibold mt-0.5">{completedLabel}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="ghost" onClick={onDiscard} className="text-xs text-slate-500">
+          Discard
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          onClick={onResume}
+          className="bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl text-xs font-semibold"
+        >
+          Resume Where You Left Off
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function OrderDetailDialog({ order, onOpenChange, onReload }) {
   const [detail, setDetail] = useState(null);
+  const [refundBusy, setRefundBusy] = useState(false);
   useEffect(() => {
     if (order) api.get(`/customer/orders/${order.orderId}`).then((r) => setDetail(r.data));
     else setDetail(null);
@@ -398,8 +460,42 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
     catch (e) { toast.error(e.response?.data?.detail || "Upload failed"); }
   };
 
+  const requestRefund = async () => {
+    if (!order?.orderId || refundBusy) return;
+    const reason = window.prompt("Reason for refund request (optional):", "Customer requested refund");
+    if (reason === null) return;
+    setRefundBusy(true);
+    try {
+      await api.post(`/customer/orders/${order.orderId}/refund-request`, { reason });
+      toast.success("Refund request submitted. Our team will process it shortly.");
+      const r = await api.get(`/customer/orders/${order.orderId}`);
+      setDetail(r.data);
+      onReload();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not submit refund request");
+    } finally {
+      setRefundBusy(false);
+    }
+  };
+
   if (!order) return null;
   const o = detail?.order || order;
+  const existingDocs = detail?.documents || [];
+  const docTypes = Array.from(
+    new Set([
+      ...MANDATORY_DOCS,
+      ...existingDocs.map((d) => d.documentType).filter(Boolean),
+      ...OPTIONAL_DOCS,
+    ])
+  );
+  const orderNeedsReupload =
+    ["Re-upload Required", "Documents Rejected"].includes(o.orderStatus) ||
+    o.workflowStage === "Re-upload Document Required" ||
+    o.documentStatus === "Rejected";
+  const canRequestRefund =
+    o.paymentStatus === "Payment Successful" &&
+    !["Refunded", "Completed", "Cancelled"].includes(o.orderStatus);
+
   return (
     <Dialog open={!!order} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl" data-testid="order-detail-dialog">
@@ -421,6 +517,7 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
           <div>
             <div className="flex flex-wrap gap-2 mb-4">
               <StatusBadge status={o.paymentStatus} /><StatusBadge status={o.orderStatus} />
+              {o.refundRequested && o.orderStatus !== "Refunded" && <StatusBadge status="Refund Requested" />}
             </div>
             <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
               <KV k="Product" v={o.productName} />
@@ -431,27 +528,32 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
             {/* documents */}
             <div className="mt-4">
               <h4 className="font-semibold text-navy-900 mb-2 text-sm">Documents</h4>
-              {(o.orderStatus === "Re-upload Required" || o.workflowStage === "Re-upload Document Required") && (
+              {orderNeedsReupload && (
                 <div className="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
                   <p className="font-semibold">Re-upload Document Required</p>
-                  <p>Please re-upload the required document(s) below. Once uploaded, your verification workflow will restart from the beginning.</p>
+                  <p>Please re-upload the document(s) below. Once uploaded, your verification workflow will restart from the beginning.</p>
                 </div>
               )}
               <div className="space-y-2">
-                {(o.requiredDocuments || []).map((dt) => {
-                  const doc = (detail?.documents || []).find((d) => d.documentType === dt);
-                  const orderNeedsReupload =
-                    o.orderStatus === "Re-upload Required" || o.workflowStage === "Re-upload Document Required";
-                  const canReupload = !doc || doc.verificationStatus === "Rejected" || orderNeedsReupload;
+                {docTypes.map((dt) => {
+                  const doc = existingDocs.find((d) => d.documentType === dt);
+                  const isOptional = OPTIONAL_DOCS.includes(dt);
+                  const canUploadOrReupload =
+                    !doc || doc.verificationStatus !== "Verified" || orderNeedsReupload;
                   return (
                     <div key={dt} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
-                      <span className="font-medium text-navy-800">{dt}</span>
+                      <div className="min-w-0">
+                        <span className="font-medium text-navy-800">{dt}</span>
+                        {isOptional && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-slate-400">(Not Mandatory)</span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {doc && <StatusBadge status={doc.verificationStatus} />}
-                        {canReupload && (
-                          <label className="cursor-pointer text-xs font-semibold text-purple-700 hover:underline">
+                        {canUploadOrReupload && (
+                          <label className="cursor-pointer rounded-md border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100">
                             <span className="inline-flex items-center gap-1"><Upload className="h-3.5 w-3.5" /> {doc ? "Re-upload" : "Upload"}</span>
-                            <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" data-testid={`order-upload-${dt.toLowerCase().replace(/\s+/g, "-")}`}
+                            <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" data-testid={`order-upload-${dt.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
                               onChange={(e) => e.target.files[0] && upload(dt, e.target.files[0])} />
                           </label>
                         )}
@@ -459,16 +561,36 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
                     </div>
                   );
                 })}
-                {(detail?.documents || []).filter((d) => d.verificationStatus === "Rejected").map((d) => (
+                {existingDocs.filter((d) => d.verificationStatus === "Rejected").map((d) => (
                   <div key={d.id} className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">
                     <p className="font-semibold">{d.documentType} rejected</p>
                     <p>{d.rejectionReason || "Please re-upload."}</p>
-                    <label className="mt-1 inline-block cursor-pointer font-semibold text-purple-700">Upload again
+                    <label className="mt-1 inline-block cursor-pointer font-semibold text-purple-700 underline">Re-upload {d.documentType}
                       <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => e.target.files[0] && upload(d.documentType, e.target.files[0])} /></label>
                   </div>
                 ))}
               </div>
             </div>
+            {canRequestRefund && (
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                {o.refundRequested ? (
+                  <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-center">
+                    Refund Requested — our team is reviewing your request.
+                  </p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="client-refund-btn"
+                    disabled={refundBusy}
+                    onClick={requestRefund}
+                    className="w-full rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold"
+                  >
+                    {refundBusy ? "Submitting..." : "Request Refund"}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
           <div>
             <h4 className="font-semibold text-navy-900 mb-3 text-sm">Order Timeline</h4>

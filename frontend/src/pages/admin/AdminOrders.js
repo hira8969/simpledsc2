@@ -12,13 +12,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Eye } from "lucide-react";
 
-const ORDER_STATUSES = ["Payment Pending", "Payment Successful", "Documents Pending", "Documents Received", "Under Verification", "Documents Verified", "Documents Rejected", "Re-upload Required", "DSC Processing", "DSC Ready", "Completed", "Cancelled", "Refunded"];
+const ORDER_STATUSES = ["Payment Pending", "Payment Successful", "Payment Failed", "Documents Pending", "Documents Received", "Under Verification", "Documents Verified", "Documents Rejected", "Re-upload Required", "DSC Processing", "DSC Ready", "Completed", "Cancelled", "Refunded"];
 const STAGES = [
   "Application Created",
-  "Payment Successful",
   "Documents Submitted",
+  "Payment Successful",
+  "Payment Unsuccessful",
   "Re-upload Document Required",
-  "Documents Under Verification",
   "KYC Verification",
   "CA Submission",
   "CA Verification",
@@ -167,6 +167,12 @@ function OrderDetail({ orderId, onClose, onReload }) {
               <Button data-testid="issue-dsc-btn" onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
             </Box>
             <Box title="Timeline"><OrderTimeline currentStage={o.workflowStage} orderStatus={o.orderStatus} paymentStatus={o.paymentStatus} /></Box>
+            {o.refundRequested && o.orderStatus !== "Refunded" && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-semibold">Client Refund Requested</p>
+                <p className="mt-0.5 text-amber-800">{o.refundRequestReason || "Customer requested a refund."}</p>
+              </div>
+            )}
             {o.paymentStatus === "Payment Successful" && <Button data-testid="refund-btn" variant="outline" onClick={refund} className="w-full text-rose-600 rounded-xl">Process Refund</Button>}
           </div>
         </div>

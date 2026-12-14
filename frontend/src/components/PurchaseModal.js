@@ -9,6 +9,8 @@ import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
 import {
+  MANDATORY_DOCS,
+  OPTIONAL_DOCS,
   cleanIndianMobile,
   cleanPan,
   cleanAadhaar,
@@ -18,6 +20,15 @@ import {
   validateApplicantDetails,
   validateRequiredDocs,
 } from "@/lib/validators";
+import {
+  getProductDraftKey,
+  saveCheckoutDraft,
+  loadCheckoutDraft,
+  clearCheckoutDraft,
+  saveDraftFile,
+  removeDraftFile,
+  loadDraftFiles,
+} from "@/lib/checkoutDraftStorage";
 import {
   CheckCircle2,
   Upload,
@@ -490,6 +501,43 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
     }
   };
 
+  // Restore persisted checkout step and attached document files when modal opens
+  useEffect(() => {
+    if (!open || !product) return;
+    let active = true;
+    const key = getProductDraftKey(product);
+    const savedDraft = loadCheckoutDraft(product);
+    const currentApplicant = getSavedApplicant();
+
+    loadDraftFiles(key).then(({ files, names }) => {
+      if (!active) return;
+      if (Object.keys(files).length > 0) {
+        setDocFiles((prev) => ({ ...files, ...prev }));
+        setUploaded((prev) => ({ ...names, ...prev }));
+      }
+      if (savedDraft && savedDraft.step > 0 && savedDraft.step < 3) {
+        const appValid = validateApplicantDetails(currentApplicant, { product }).valid;
+        const mergedNames = { ...names, ...(savedDraft.uploaded || {}) };
+        const docsValid = validateRequiredDocs(MANDATORY_DOCS, mergedNames).valid;
+        if (savedDraft.step === 2 && appValid && docsValid) {
+          setStep(2);
+        } else if (appValid) {
+          setStep(1);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [open, product]);
+
+  // Persist current checkout progress (step + uploaded names) so returning clients resume on the exact stage
+  useEffect(() => {
+    if (!open || !product || step >= 3) return;
+    saveCheckoutDraft(product, { step, uploaded, order });
+  }, [open, product, step, uploaded, order]);
+
   const uploadDoc = async (docType, file) => {
     if (!file) return;
     const allowedExt = /\.(pdf|jpe?g|png)$/i.test(file.name || "");
@@ -507,8 +555,13 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
       return;
     }
 
+    const nextUploaded = { ...uploaded, [docType]: file.name };
     setDocFiles((prev) => ({ ...prev, [docType]: file }));
-    setUploaded((u) => ({ ...u, [docType]: file.name }));
+    setUploaded(nextUploaded);
+    if (product) {
+      await saveDraftFile(getProductDraftKey(product), docType, file);
+      saveCheckoutDraft(product, { step, uploaded: nextUploaded, order });
+    }
     toast.success(`${docType} attached: ${file.name}`);
 
     // If order already created, upload to server in background
@@ -534,13 +587,16 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
     setUploaded((prev) => {
       const next = { ...prev };
       delete next[docType];
+      if (product) {
+        removeDraftFile(getProductDraftKey(product), docType);
+        saveCheckoutDraft(product, { step, uploaded: next, order });
+      }
       return next;
     });
   };
 
-  const requiredDocs = (product?.requiredDocuments && product.requiredDocuments.length > 0)
-    ? product.requiredDocuments
-    : ["Applicant PAN Card", "Address Proof (Aadhaar / Passport)", "Passport Size Photograph"];
+  const requiredDocs = MANDATORY_DOCS;
+  const allDocSlots = [...MANDATORY_DOCS, ...OPTIONAL_DOCS];
 
   const applicantCheck = validateApplicantDetails(applicant, { product, pinStatus });
   const docsCheck = validateRequiredDocs(requiredDocs, uploaded);
@@ -656,6 +712,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
     setPaymentState("idle");
     setStep(3);
     setBusy(false);
+    if (product) clearCheckoutDraft(product);
     toast.success("Payment Successful! Order Confirmed.");
   };
 
@@ -914,13 +971,17 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
     stopQrPolling();
     setCashfreeModalOpen(false);
     onOpenChange(false);
+    const wasCompleted = step === 3;
     setTimeout(() => {
-      setStep(0);
-      setOrder(null);
-      setPricing(null);
-      setCoupon("");
-      setUploaded({});
-      setDocFiles({});
+      if (wasCompleted) {
+        setStep(0);
+        setOrder(null);
+        setPricing(null);
+        setCoupon("");
+        setUploaded({});
+        setDocFiles({});
+        if (product) clearCheckoutDraft(product);
+      }
       setTouched({});
       setDocsAttempted(false);
       lastCheckedPin.current = "";
@@ -930,6 +991,17 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
       setPaymentState("idle");
       setCashfreeModalOpen(false);
     }, 200);
+  };
+
+  const resetProgress = () => {
+    if (product) clearCheckoutDraft(product);
+    setStep(0);
+    setOrder(null);
+    setUploaded({});
+    setDocFiles({});
+    setTouched({});
+    setDocsAttempted(false);
+    toast.info("Application reset to Step 1.");
   };
 
   if (!product) return null;
@@ -977,21 +1049,38 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
           </DialogHeader>
 
           {/* Stepper Progress */}
-          <div className="flex items-center gap-2 my-2">
-            {steps.map((s, i) => (
-              <div key={s} className="flex-1">
-                <div
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    i < step
-                      ? "bg-emerald-500"
-                      : i === step
-                      ? "bg-gradient-to-r from-purple-600 to-navy-800"
-                      : "bg-slate-100"
-                  }`}
-                />
-                <span className="hidden sm:block text-[10px] text-slate-400 mt-1 font-medium truncate">{s}</span>
+          <div className="my-2 space-y-1.5">
+            <div className="flex items-center gap-2">
+              {steps.map((s, i) => (
+                <div key={s} className="flex-1">
+                  <div
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      i < step
+                        ? "bg-emerald-500"
+                        : i === step
+                        ? "bg-gradient-to-r from-purple-600 to-navy-800"
+                        : "bg-slate-100"
+                    }`}
+                  />
+                  <span className={`hidden sm:block text-[10px] mt-1 font-medium truncate ${i < step ? "text-emerald-700 font-semibold" : i === step ? "text-purple-700 font-semibold" : "text-slate-400"}`}>
+                    {i < step ? `✓ ${s}` : s}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {step > 0 && step < 3 && (
+              <div className="flex items-center justify-between text-[11px] text-slate-500 bg-slate-50 rounded-lg px-2.5 py-1 border border-slate-100">
+                <span>
+                  Completed:{" "}
+                  <strong className="text-emerald-700">
+                    {step === 1 ? "Application Created" : "Application Created & Documents Uploaded"}
+                  </strong>
+                </span>
+                <button type="button" onClick={resetProgress} className="text-purple-700 hover:underline font-medium">
+                  Start Fresh
+                </button>
               </div>
-            ))}
+            )}
           </div>
 
           {/* ================= STEP 0: APPLICANT DETAILS ================= */}
@@ -1194,8 +1283,9 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
                 </span>
               </div>
               <div className="space-y-2.5">
-                {requiredDocs.map((d) => {
-                  const isMissing = docsAttempted && !uploaded[d];
+                {allDocSlots.map((d) => {
+                  const isOptional = OPTIONAL_DOCS.includes(d);
+                  const isMissing = !isOptional && docsAttempted && !uploaded[d];
                   return (
                     <div
                       key={d}
@@ -1212,7 +1302,13 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
                         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-navy-900">
                           <Upload className={`h-4 w-4 shrink-0 ${isMissing ? "text-rose-600" : "text-purple-600"}`} />
                           <span className="truncate">{d}</span>
-                          <span className="text-rose-500 text-xs">*</span>
+                          {isOptional ? (
+                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                              Not Mandatory
+                            </span>
+                          ) : (
+                            <span className="text-rose-500 text-xs">*</span>
+                          )}
                         </div>
                         {isMissing && (
                           <p className="text-[11px] text-rose-600 font-medium mt-0.5 pl-6">Required — please attach this file</p>
@@ -1233,7 +1329,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
                         </div>
                       ) : (
                         <label className="cursor-pointer text-xs font-semibold text-purple-700 rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-3 py-1.5 shadow-sm transition-all">
-                          Attach File
+                          {isOptional ? "Attach (Optional)" : "Attach File"}
                           <input
                             data-testid={`upload-${d.toLowerCase().replace(/\s+/g, "-")}`}
                             type="file"

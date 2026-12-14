@@ -117,7 +117,9 @@ export default function ProductDetail() {
           <div className="mt-4 rounded-2xl border border-slate-200 p-5">
             <h3 className="font-display font-bold text-navy-900 mb-3 flex items-center gap-2"><FileText className="h-4 w-4 text-purple-600" /> Required Documents</h3>
             <div className="flex flex-wrap gap-2">
-              {(product.requiredDocuments || []).map((d) => <span key={d} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{d}</span>)}
+              {["Applicant PAN Card", "Applicant Aadhaar Card / Passport", "Additional Document (Not Mandatory)"].map((d) => (
+                <span key={d} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{d}</span>
+              ))}
             </div>
           </div>
           <Button data-testid="detail-buy-btn" onClick={() => { trackAddToCart(product); startPurchase(product); }}

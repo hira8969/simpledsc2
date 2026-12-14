@@ -13,6 +13,8 @@ TOK_MCA = "/img/mtoken-purple.png"
 
 CATEGORIES = ["Class 2 DSC", "Class 3 DSC", "DGFT DSC", "eTender DSC", "MCA DSC", "Document Signer DSC"]
 
+STANDARD_REQUIRED_DOCS = ["Applicant PAN Card", "Applicant Aadhaar Card / Passport"]
+
 PRODUCTS = [
     {
         "name": "Class 3 Individual DSC", "brand": "ePass2003", "category": "Class 3 DSC", "slug": "class-3-dsc",
@@ -25,7 +27,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-class-3-dsc-details.webp",
         "isPopular": True, "rating": 5.0, "badgeText": "Most Popular",
         "features": ["FIPS 140-2 Level 3 Cryptographic USB Token", "CCA Govt of India Approved & Legally Valid", "Paperless Aadhaar & PAN eKYC in 15 Minutes", "Valid for Income Tax, GST, MCA & ROC Filings", "Instant Video Verification & Free Cloud Backup"],
-        "requiredDocuments": ["PAN Card", "Aadhaar Card", "Photograph", "Address Proof"], "sortOrder": 1,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 1,
         "purposeTags": ["individual", "business", "document_signing"],
     },
     {
@@ -39,7 +41,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-etender-dsc-details.webp",
         "isPopular": False, "rating": 4.9, "badgeText": "eProcurement Ready",
         "features": ["Dual Certificate: Class 3 Signing + Encryption", "Watchdata PROXKey FIPS 140-2 Crypto Dongle", "100% Compatible with GeM, CPPP & IREPS Railways", "State Tender Portals & Defense Procurement Ready", "Dedicated Technical Setup & Priority Support"],
-        "requiredDocuments": ["PAN Card", "Aadhaar Card", "Organization / Firm Proof", "Authorization Letter"], "sortOrder": 2,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 2,
         "purposeTags": ["government", "business"],
     },
     {
@@ -53,7 +55,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-dgft-dsc-details.webp",
         "isPopular": False, "rating": 4.8, "badgeText": "ICEGATE Ready",
         "features": ["Pre-embedded Import Export Code (IEC) Mapping", "High-Speed mToken CryptoID USB Dongle", "Seamless DGFT Portal Licensing & Schemes", "ICEGATE Customs Online Filing & Bill of Entry", "Export Duty Drawback & EPCG Compliance"],
-        "requiredDocuments": ["Director / Partner PAN", "Aadhaar Card", "IEC Certificate / DGFT Profile", "Company PAN & Proof"], "sortOrder": 3,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 3,
         "purposeTags": ["import_export", "business"],
     },
     {
@@ -67,7 +69,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-mca-dsc-details.webp",
         "isPopular": False, "rating": 4.9, "badgeText": "Director Essential",
         "features": ["Class 3 Signing Certificate for MCA-21 Portal", "Compact Purple mToken FIPS Certified USB Key", "DIN (Director Identification Number) Mapping", "SPICe+ Company & LLP Incorporation Ready", "DIR-3 KYC & Annual ROC Compliance Forms"],
-        "requiredDocuments": ["Director PAN", "Aadhaar Card", "Photograph", "Company CIN / LLPIN (if applicable)"], "sortOrder": 4,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 4,
         "purposeTags": ["business", "individual"],
     },
     {
@@ -81,7 +83,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-document-signer-dsc-details.webp",
         "isPopular": False, "rating": 5.0, "badgeText": "Enterprise Ready",
         "features": ["Automated Bulk PDF & Invoicing Signatures", "Innait Precision Heavy-Duty Hardware Crypto Module", "ERP & API Server Integration Support (SAP / Tally)", "Legally Binding Organization Identity Verification", "Automated GST e-Invoice & Payroll Signing"],
-        "requiredDocuments": ["Company Certificate of Incorporation", "Board Resolution", "Signatory Identity Proof", "GST Certificate"], "sortOrder": 5,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 5,
         "purposeTags": ["business", "document_signing"],
     },
     {
@@ -95,7 +97,7 @@ PRODUCTS = [
         "productDetailsImage": "/products/product-class-2-dsc-details.webp",
         "isPopular": False, "rating": 4.8, "badgeText": "Corporate Authorized",
         "features": ["Organization Named Digital Signature Certificate", "Blue High-Speed Crypto USB Token with Cap", "Authorized Signatory Verification & Branding", "Government Portals & E-filing Compatible", "1 & 2 Year Validity Options Available"],
-        "requiredDocuments": ["Authorized Signatory PAN & Aadhaar", "Company Registration Proof", "Authorization Letter", "Photograph"], "sortOrder": 6,
+        "requiredDocuments": STANDARD_REQUIRED_DOCS, "sortOrder": 6,
         "purposeTags": ["individual", "business", "document_signing"],
     },
 ]
@@ -165,6 +167,8 @@ async def seed_all():
                         "slug": p["slug"], "ogImage": p["imageUrl"], "index": True},
                 "createdAt": now_iso(), "updatedAt": now_iso(),
             })
+    else:
+        await db.products.update_many({}, {"$set": {"requiredDocuments": STANDARD_REQUIRED_DOCS}})
 
     # FAQs
     if await db.faqs.count_documents({}) == 0:

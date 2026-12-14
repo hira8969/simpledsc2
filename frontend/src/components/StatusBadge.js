@@ -2,6 +2,9 @@ const MAP = {
   // order
   "Payment Pending": "bg-amber-50 text-amber-800 border-amber-200",
   "Payment Successful": "bg-emerald-50 text-emerald-800 border-emerald-200",
+  "Payment Failed": "bg-rose-50 text-rose-800 border-rose-200",
+  "Payment Unsuccessful": "bg-rose-50 text-rose-800 border-rose-200",
+  "Refund Requested": "bg-amber-50 text-amber-800 border-amber-200",
   "Documents Pending": "bg-amber-50 text-amber-800 border-amber-200",
   "Documents Received": "bg-indigo-50 text-indigo-800 border-indigo-200",
   "Under Verification": "bg-indigo-50 text-indigo-800 border-indigo-200",

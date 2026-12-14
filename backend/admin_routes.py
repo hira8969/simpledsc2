@@ -143,10 +143,10 @@ async def admin_order_detail(order_id: str, admin: dict = Depends(get_current_ad
 
 STAGE_TO_ORDER_STATUS = {
     "Application Created": "Payment Pending",
-    "Payment Successful": "Payment Successful",
     "Documents Submitted": "Documents Received",
+    "Payment Successful": "Payment Successful",
+    "Payment Unsuccessful": "Payment Failed",
     "Re-upload Document Required": "Re-upload Required",
-    "Documents Under Verification": "Under Verification",
     "KYC Verification": "Under Verification",
     "CA Submission": "Documents Verified",
     "CA Verification": "Documents Verified",
@@ -323,11 +323,12 @@ async def verify_document(doc_id: str, payload: dict, request: Request,
         await notify("customer", d["userId"], "documents_rejected", "Document Rejected",
                      f"Your {d['documentType']} was rejected: {payload.get('reason', 'Please re-upload.')}", "order", d["orderId"])
     else:
-        # if all docs verified, mark order verified
+        # if mandatory docs verified, mark order verified
         all_docs = await db.documents.find({"orderId": d["orderId"]}, {"_id": 0}).to_list(100)
-        reqd = order.get("requiredDocuments", []) if order else []
         verified_types = [x["documentType"] for x in all_docs if x["verificationStatus"] == "Verified"]
-        if reqd and all(t in verified_types for t in reqd):
+        has_pan = any(t in verified_types for t in ("Applicant PAN Card", "PAN Card", "Director PAN", "Director / Partner PAN", "Authorized Signatory PAN & Aadhaar"))
+        has_aadhaar = any(t in verified_types for t in ("Applicant Aadhaar Card / Passport", "Aadhaar Card", "Authorized Signatory PAN & Aadhaar", "Signatory Identity Proof"))
+        if has_pan and has_aadhaar:
             await db.orders.update_one({"orderId": d["orderId"]}, {"$set": {
                 "orderStatus": "Documents Verified", "documentStatus": "Verified",
                 "workflowStage": "CA Submission", "updatedAt": now_iso()}})
