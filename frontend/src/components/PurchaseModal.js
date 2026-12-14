@@ -196,6 +196,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
   const [docsAttempted, setDocsAttempted] = useState(false);
   const [pinStatus, setPinStatus] = useState({ pin: "", state: "idle", district: "", postState: "", message: "" });
   const lastLookedUpMobile = useRef("");
+  const lastCheckedPin = useRef("");
 
   // Keep shipping synced with validated applicant details
   useEffect(() => {
@@ -212,17 +213,21 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
 
   // Verify 6-digit Indian PIN code against India Post directory (with graceful fallback on network issues)
   useEffect(() => {
-    const pin = cleanPin(applicant.pin);
-    if (!isValidPin(pin)) {
-      if (pinStatus.pin) {
-        setPinStatus({ pin: "", state: "idle", district: "", postState: "", message: "" });
-      }
+    if (!open) {
+      lastCheckedPin.current = "";
       return;
     }
-    if (pinStatus.pin === pin && pinStatus.state !== "idle") return;
+    const pin = cleanPin(applicant.pin);
+    if (!isValidPin(pin)) {
+      lastCheckedPin.current = "";
+      setPinStatus((prev) => (prev.pin ? { pin: "", state: "idle", district: "", postState: "", message: "" } : prev));
+      return;
+    }
+    if (lastCheckedPin.current === pin) return;
+    lastCheckedPin.current = pin;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
     setPinStatus({ pin, state: "checking", district: "", postState: "", message: "Verifying PIN code..." });
 
     fetch(`https://api.postalpincode.in/pincode/${pin}`, { signal: controller.signal })
@@ -258,8 +263,9 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
           setPinStatus({ pin, state: "fallback", district: "", postState: "", message: "" });
         }
       })
-      .catch(() => {
+      .catch((err) => {
         clearTimeout(timeoutId);
+        if (err?.name === "AbortError") return;
         setPinStatus({ pin, state: "fallback", district: "", postState: "", message: "" });
       });
 
@@ -267,7 +273,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [applicant.pin, pinStatus.pin, pinStatus.state]);
+  }, [applicant.pin, open]);
 
   // Auto-save applicant details into persistent local storage whenever updated
   useEffect(() => {
@@ -917,6 +923,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
       setDocFiles({});
       setTouched({});
       setDocsAttempted(false);
+      lastCheckedPin.current = "";
       setPinStatus({ pin: "", state: "idle", district: "", postState: "", message: "" });
       setBusy(false);
       setSelectedMethod("gpay");
