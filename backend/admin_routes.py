@@ -175,12 +175,19 @@ def _compute_expiry_date(issued_date_str: str, validity_str: str) -> str:
     return exp.isoformat()
 
 
+def _ensure_order_not_delivered(order: dict):
+    """Block further admin mutations once an order has been Delivered or Completed."""
+    if order and (order.get("workflowStage") in ("Delivered", "Completed") or order.get("orderStatus") == "Completed"):
+        raise HTTPException(400, "Order is already Delivered/Completed and cannot be updated again.")
+
+
 @admin_router.put("/admin/orders/{order_id}/status")
 async def update_order_status(order_id: str, payload: dict, request: Request,
                               admin: dict = Depends(require_roles("order_staff", "staff"))):
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    _ensure_order_not_delivered(order)
     new_status = payload.get("orderStatus")
     stage = payload.get("workflowStage")
     updates = {"updatedAt": now_iso()}
@@ -209,6 +216,7 @@ async def assign_ca(order_id: str, payload: dict, request: Request,
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    _ensure_order_not_delivered(order)
     await db.orders.update_one({"orderId": order_id}, {"$set": {"caId": payload.get("caId"), "updatedAt": now_iso()}})
     await audit(admin, "ca_changed", "order", order_id, order.get("caId"), payload.get("caId"), client_ip(request))
     return {"ok": True}
@@ -219,6 +227,7 @@ async def update_shipping(order_id: str, payload: dict, request: Request,
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    _ensure_order_not_delivered(order)
     shipping = {**order.get("shipping", {}), **payload}
     await db.orders.update_one({"orderId": order_id}, {"$set": {"shipping": shipping, "updatedAt": now_iso()}})
     await audit(admin, "shipping_updated", "order", order_id, None, payload.get("deliveryStatus"), client_ip(request))
@@ -232,6 +241,7 @@ async def issue_dsc(order_id: str, payload: dict, request: Request,
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    _ensure_order_not_delivered(order)
     issued_date = payload.get("issuedDate") or now_iso()[:10]
     expiry_date = payload.get("expiryDate")
     if not expiry_date:
@@ -315,6 +325,7 @@ async def verify_document(doc_id: str, payload: dict, request: Request,
         "verificationStatus": new_status, "rejectionReason": payload.get("reason"),
         "verifiedBy": admin["email"], "verifiedAt": now_iso()}})
     order = await db.orders.find_one({"orderId": d["orderId"]})
+    _ensure_order_not_delivered(order)
     await audit(admin, "document_" + action, "document", doc_id, d.get("verificationStatus"), new_status, client_ip(request))
     if new_status == "Rejected":
         await db.orders.update_one({"orderId": d["orderId"]}, {"$set": {
@@ -664,6 +675,7 @@ async def process_refund(order_id: str, payload: dict, request: Request, admin: 
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    _ensure_order_not_delivered(order)
     refund = {"id": new_id(), "orderId": order_id, "userId": order["userId"], "amount": order["totalAmount"],
               "status": "Refunded", "reason": payload.get("reason"), "processedBy": admin["email"], "createdAt": now_iso()}
     await db.refunds.insert_one(refund)

@@ -96,19 +96,47 @@ function OrderDetail({ orderId, onClose, onReload }) {
   useEffect(() => { load(); }, [load]);
   if (!orderId || !d) return null;
   const o = d.order;
+  const isLockedAfterDelivery =
+    ["Delivered", "Completed"].includes(o.workflowStage) || o.orderStatus === "Completed";
 
   const setWorkflowStage = async (workflowStage) => {
-    await api.put(`/admin/orders/${orderId}/status`, { workflowStage });
-    toast.success("Workflow stage updated"); load(); onReload();
+    if (isLockedAfterDelivery) {
+      toast.error("Order is already Delivered and cannot be updated again.");
+      return;
+    }
+    try {
+      await api.put(`/admin/orders/${orderId}/status`, { workflowStage });
+      toast.success("Workflow stage updated"); load(); onReload();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not update workflow stage");
+    }
   };
-  const setCA = async (nextCaId) => { await api.put(`/admin/orders/${orderId}/ca`, { caId: nextCaId }); toast.success("CA assigned"); load(); onReload(); };
-  const verifyDoc = async (docId, action, reason) => { await api.put(`/admin/documents/${docId}/verify`, { action, reason }); toast.success("Document " + action); load(); onReload(); };
+  const setCA = async (nextCaId) => {
+    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
+    try {
+      await api.put(`/admin/orders/${orderId}/ca`, { caId: nextCaId }); toast.success("CA assigned"); load(); onReload();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not assign CA");
+    }
+  };
   const issueDsc = async () => {
+    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
     if (!issuedDate) return toast.error("Set issue date");
-    await api.post(`/admin/orders/${orderId}/issue-dsc`, { issuedDate, caId: caId || o.caId });
-    toast.success("DSC issued"); load(); onReload();
+    try {
+      await api.post(`/admin/orders/${orderId}/issue-dsc`, { issuedDate, caId: caId || o.caId });
+      toast.success("DSC issued"); load(); onReload();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not issue DSC");
+    }
   };
-  const refund = async () => { await api.post(`/admin/orders/${orderId}/refund`, { reason: "Admin refund" }); toast.success("Refunded"); load(); onReload(); };
+  const refund = async () => {
+    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
+    try {
+      await api.post(`/admin/orders/${orderId}/refund`, { reason: "Admin refund" }); toast.success("Refunded"); load(); onReload();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not process refund");
+    }
+  };
   const genInvoice = async () => { const { data } = await api.post(`/admin/orders/${orderId}/manual-invoice`); toast.success(`Invoice ${data.invoiceNo} ready`); load(); onReload(); };
 
   return (
@@ -126,7 +154,7 @@ function OrderDetail({ orderId, onClose, onReload }) {
               {!o.invoiceNo && <Button size="sm" data-testid="gen-invoice-btn" onClick={genInvoice} className="mt-2 w-full rounded-lg bg-gradient-to-r from-purple-700 to-navy-800 text-white h-8">Generate Manual Invoice</Button>}
             </Box>
             <Box title="Certifying Authority">
-              <Select value={o.caId || ""} onValueChange={setCA}>
+              <Select value={o.caId || ""} onValueChange={setCA} disabled={isLockedAfterDelivery}>
                 <SelectTrigger data-testid="assign-ca" className="mt-1"><SelectValue placeholder="Assign CA" /></SelectTrigger>
                 <SelectContent>{d.cas.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
               </Select>
@@ -139,32 +167,33 @@ function OrderDetail({ orderId, onClose, onReload }) {
                     <p className="font-medium text-navy-800">{doc.documentType}</p>
                     <StatusBadge status={doc.verificationStatus} />
                   </div>
-                  <div className="flex items-center gap-1">
-                    <a
-                      href={`${api.defaults.baseURL}/admin/documents/${doc.id}/file?token=${encodeURIComponent(localStorage.getItem("sd_admin_token") || "")}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-purple-600 font-semibold px-2 hover:underline"
-                    >
-                      View
-                    </a>
-                    <Button size="sm" variant="outline" data-testid={`verify-doc-${doc.id}`} onClick={() => verifyDoc(doc.id, "verify")} className="h-7 rounded-lg text-emerald-600">✓</Button>
-                    <Button size="sm" variant="outline" data-testid={`reject-doc-${doc.id}`} onClick={() => { const r = prompt("Rejection reason?"); if (r) verifyDoc(doc.id, "reject", r); }} className="h-7 rounded-lg text-rose-600">✕</Button>
-                  </div>
+                  <a
+                    href={`${api.defaults.baseURL}/admin/documents/${doc.id}/file?token=${encodeURIComponent(localStorage.getItem("sd_admin_token") || "")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-purple-600 font-semibold px-2 hover:underline"
+                  >
+                    View
+                  </a>
                 </div>
               ))}
             </Box>
           </div>
           <div className="space-y-4">
             <Box title="Update Status">
-              <Select value={o.workflowStage || ""} onValueChange={setWorkflowStage}>
+              <Select value={o.workflowStage || ""} onValueChange={setWorkflowStage} disabled={isLockedAfterDelivery}>
                 <SelectTrigger data-testid="set-workflow-stage" className="text-xs"><SelectValue placeholder="Workflow stage" /></SelectTrigger>
                 <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
+              {isLockedAfterDelivery && (
+                <p className="mt-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                  Order delivered — dropdown is locked and cannot be updated again.
+                </p>
+              )}
             </Box>
             <Box title="Issue DSC">
-              <FieldS label="Issue Date" type="date" v={issuedDate} on={setIssuedDate} testId="issue-date" />
-              <Button data-testid="issue-dsc-btn" onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
+              <FieldS label="Issue Date" type="date" v={issuedDate} on={setIssuedDate} disabled={isLockedAfterDelivery} testId="issue-date" />
+              <Button data-testid="issue-dsc-btn" disabled={isLockedAfterDelivery} onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
             </Box>
             <Box title="Timeline"><OrderTimeline currentStage={o.workflowStage} orderStatus={o.orderStatus} paymentStatus={o.paymentStatus} /></Box>
             {o.refundRequested && o.orderStatus !== "Refunded" && (
@@ -173,7 +202,7 @@ function OrderDetail({ orderId, onClose, onReload }) {
                 <p className="mt-0.5 text-amber-800">{o.refundRequestReason || "Customer requested a refund."}</p>
               </div>
             )}
-            {o.paymentStatus === "Payment Successful" && <Button data-testid="refund-btn" variant="outline" onClick={refund} className="w-full text-rose-600 rounded-xl">Process Refund</Button>}
+            {!isLockedAfterDelivery && o.paymentStatus === "Payment Successful" && <Button data-testid="refund-btn" variant="outline" onClick={refund} className="w-full text-rose-600 rounded-xl">Process Refund</Button>}
           </div>
         </div>
       </DialogContent>
@@ -182,4 +211,4 @@ function OrderDetail({ orderId, onClose, onReload }) {
 }
 const Box = ({ title, children }) => (<div className="rounded-xl border border-slate-200 p-4"><h4 className="font-semibold text-navy-900 text-sm mb-2">{title}</h4><div className="space-y-1 text-sm">{children}</div></div>);
 const KV = ({ k, v, mono }) => (<div className="flex justify-between"><span className="text-slate-400">{k}</span><span className={`font-medium text-navy-800 ${mono ? "font-mono text-xs" : ""}`}>{v}</span></div>);
-const FieldS = ({ label, v, on, type = "text", testId }) => (<div><Label className="text-[11px]">{label}</Label><Input data-testid={testId} type={type} value={v} onChange={(e) => on(e.target.value)} className="mt-0.5 h-9 text-xs" /></div>);
+const FieldS = ({ label, v, on, disabled, type = "text", testId }) => (<div><Label className="text-[11px]">{label}</Label><Input data-testid={testId} type={type} value={v} disabled={disabled} onChange={(e) => on(e.target.value)} className="mt-0.5 h-9 text-xs" /></div>);

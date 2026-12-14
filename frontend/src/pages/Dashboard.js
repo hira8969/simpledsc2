@@ -37,7 +37,6 @@ export const getTokenImage = (nameOrCategory = "") => {
 const NAV = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
   { key: "orders", label: "My Orders", icon: Package },
-  { key: "dscs", label: "My DSCs", icon: ShieldCheck },
   { key: "invoices", label: "Invoices", icon: Receipt },
   { key: "support", label: "Support", icon: LifeBuoy },
   { key: "profile", label: "Profile", icon: User },
@@ -63,10 +62,9 @@ export default function Dashboard() {
 
   const getTabFromPath = (pathname) => {
     const sub = pathname.replace(/^\/client\/?/, "").replace(/^\/dashboard\/?/, "").split("/")[0];
-    const validTabs = ["overview", "orders", "dscs", "invoices", "support", "profile", "notifications"];
+    const validTabs = ["overview", "orders", "invoices", "support", "profile", "notifications"];
     const aliases = {
       applications: "orders",
-      services: "dscs",
       settings: "profile",
       dashboard: "overview",
     };
@@ -231,7 +229,7 @@ export default function Dashboard() {
                   onDiscard={() => { clearCheckoutDraft(pendingDraft.product); setPendingDraft(null); }}
                 />
               )}
-              <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="mt-8">
                 <Card title="Recent Orders" action={() => switchTab("orders")}>
                   {orders.slice(0, 4).map((o) => (
                     <Row key={o.orderId} onClick={() => setOpenOrder(o)} testId={`overview-order-${o.orderId}`}>
@@ -240,15 +238,6 @@ export default function Dashboard() {
                     </Row>
                   ))}
                   {orders.length === 0 && <Empty text="No orders yet." cta="Browse products" onCta={() => nav("/products")} />}
-                </Card>
-                <Card title="My DSCs" action={() => switchTab("dscs")}>
-                  {dscs.slice(0, 4).map((d) => (
-                    <Row key={d.id}>
-                      <div><p className="text-sm font-semibold text-navy-900">{d.dscType}</p><p className="text-xs text-slate-400">Expires {d.expiryDate?.slice(0, 10)}</p></div>
-                      <StatusBadge status={d.computedStatus} />
-                    </Row>
-                  ))}
-                  {dscs.length === 0 && <Empty text="No DSCs issued yet." />}
                 </Card>
               </div>
             </div>
@@ -298,15 +287,6 @@ export default function Dashboard() {
                 ))}
                 {orders.length === 0 && <Empty text="No orders yet." cta="Browse products" onCta={() => nav("/products")} />}
               </div>
-            </Section>
-          )}
-
-          {tab === "dscs" && (
-            <Section title="My DSCs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {dscs.map((d) => <DscCard key={d.id} dsc={d} onRenewed={load} />)}
-              </div>
-              {dscs.length === 0 && <Empty text="No DSCs issued yet. They'll appear here once your order is processed." />}
             </Section>
           )}
 
@@ -492,7 +472,10 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
     ["Re-upload Required", "Documents Rejected"].includes(o.orderStatus) ||
     o.workflowStage === "Re-upload Document Required" ||
     o.documentStatus === "Rejected";
+  const isDeliveredOrCompleted =
+    ["Delivered", "Completed"].includes(o.workflowStage) || o.orderStatus === "Completed";
   const canRequestRefund =
+    !isDeliveredOrCompleted &&
     o.paymentStatus === "Payment Successful" &&
     !["Refunded", "Completed", "Cancelled"].includes(o.orderStatus);
 
@@ -539,7 +522,7 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
                   const doc = existingDocs.find((d) => d.documentType === dt);
                   const isOptional = OPTIONAL_DOCS.includes(dt);
                   const canUploadOrReupload =
-                    !doc || doc.verificationStatus !== "Verified" || orderNeedsReupload;
+                    !isDeliveredOrCompleted && (!doc || doc.verificationStatus !== "Verified" || orderNeedsReupload);
                   return (
                     <div key={dt} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
                       <div className="min-w-0">
