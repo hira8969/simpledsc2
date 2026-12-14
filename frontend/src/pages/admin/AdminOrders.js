@@ -27,6 +27,7 @@ const STAGES = [
   "Token Dispatched",
   "Delivered",
   "Completed",
+  "Refunded",
 ];
 
 export default function AdminOrders() {
@@ -96,12 +97,18 @@ function OrderDetail({ orderId, onClose, onReload }) {
   useEffect(() => { load(); }, [load]);
   if (!orderId || !d) return null;
   const o = d.order;
+  const isRefunded =
+    o.orderStatus === "Refunded" ||
+    o.paymentStatus === "Refunded" ||
+    o.workflowStage === "Refunded";
   const isLockedAfterDelivery =
-    ["Delivered", "Completed"].includes(o.workflowStage) || o.orderStatus === "Completed";
+    isRefunded ||
+    ["Delivered", "Completed"].includes(o.workflowStage) ||
+    o.orderStatus === "Completed";
 
   const setWorkflowStage = async (workflowStage) => {
     if (isLockedAfterDelivery) {
-      toast.error("Order is already Delivered and cannot be updated again.");
+      toast.error(isRefunded ? "Order is already Refunded and cannot be updated." : "Order is already Delivered and cannot be updated again.");
       return;
     }
     try {
@@ -112,7 +119,7 @@ function OrderDetail({ orderId, onClose, onReload }) {
     }
   };
   const setCA = async (nextCaId) => {
-    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
+    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
     try {
       await api.put(`/admin/orders/${orderId}/ca`, { caId: nextCaId }); toast.success("CA assigned"); load(); onReload();
     } catch (e) {
@@ -120,7 +127,7 @@ function OrderDetail({ orderId, onClose, onReload }) {
     }
   };
   const issueDsc = async () => {
-    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
+    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
     if (!issuedDate) return toast.error("Set issue date");
     try {
       await api.post(`/admin/orders/${orderId}/issue-dsc`, { issuedDate, caId: caId || o.caId });
@@ -130,7 +137,7 @@ function OrderDetail({ orderId, onClose, onReload }) {
     }
   };
   const refund = async () => {
-    if (isLockedAfterDelivery) return toast.error("Order is already Delivered.");
+    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
     try {
       await api.post(`/admin/orders/${orderId}/refund`, { reason: "Admin refund" }); toast.success("Refunded"); load(); onReload();
     } catch (e) {
@@ -181,13 +188,19 @@ function OrderDetail({ orderId, onClose, onReload }) {
           </div>
           <div className="space-y-4">
             <Box title="Update Status">
-              <Select value={o.workflowStage || ""} onValueChange={setWorkflowStage} disabled={isLockedAfterDelivery}>
+              <Select value={isRefunded ? "Refunded" : (o.workflowStage || "")} onValueChange={setWorkflowStage} disabled={isLockedAfterDelivery}>
                 <SelectTrigger data-testid="set-workflow-stage" className="text-xs"><SelectValue placeholder="Workflow stage" /></SelectTrigger>
-                <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                <SelectContent>{STAGES.filter((s) => s !== "Refunded" || isRefunded).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
               {isLockedAfterDelivery && (
-                <p className="mt-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                  Order delivered — dropdown is locked and cannot be updated again.
+                <p className={`mt-1.5 text-[11px] font-medium rounded-lg px-2.5 py-1.5 border ${
+                  isRefunded
+                    ? "text-rose-700 bg-rose-50 border-rose-200"
+                    : "text-emerald-700 bg-emerald-50 border-emerald-200"
+                }`}>
+                  {isRefunded
+                    ? "Order refunded — dropdown is locked and cannot be updated again."
+                    : "Order delivered — dropdown is locked and cannot be updated again."}
                 </p>
               )}
             </Box>

@@ -473,7 +473,9 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
     o.workflowStage === "Re-upload Document Required" ||
     o.documentStatus === "Rejected";
   const isDeliveredOrCompleted =
-    ["Delivered", "Completed"].includes(o.workflowStage) || o.orderStatus === "Completed";
+    ["Delivered", "Completed", "Refunded"].includes(o.workflowStage) ||
+    ["Completed", "Refunded"].includes(o.orderStatus) ||
+    o.paymentStatus === "Refunded";
   const canRequestRefund =
     !isDeliveredOrCompleted &&
     o.paymentStatus === "Payment Successful" &&
