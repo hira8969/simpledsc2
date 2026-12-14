@@ -6,8 +6,6 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { OrderTimeline } from "@/components/OrderTimeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Eye } from "lucide-react";
@@ -86,13 +84,9 @@ export default function AdminOrders() {
 
 function OrderDetail({ orderId, onClose, onReload }) {
   const [d, setD] = useState(null);
-  const [issuedDate, setIssuedDate] = useState("");
-  const [caId, setCaId] = useState("");
   const load = useCallback(async () => {
     if (!orderId) { setD(null); return; }
     const { data } = await api.get(`/admin/orders/${orderId}`); setD(data);
-    setCaId(data.order.caId || "");
-    setIssuedDate(data.dsc?.issuedDate ? String(data.dsc.issuedDate).slice(0, 10) : "");
   }, [orderId]);
   useEffect(() => { load(); }, [load]);
   if (!orderId || !d) return null;
@@ -118,24 +112,6 @@ function OrderDetail({ orderId, onClose, onReload }) {
       toast.error(e.response?.data?.detail || "Could not update workflow stage");
     }
   };
-  const setCA = async (nextCaId) => {
-    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
-    try {
-      await api.put(`/admin/orders/${orderId}/ca`, { caId: nextCaId }); toast.success("CA assigned"); load(); onReload();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Could not assign CA");
-    }
-  };
-  const issueDsc = async () => {
-    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
-    if (!issuedDate) return toast.error("Set issue date");
-    try {
-      await api.post(`/admin/orders/${orderId}/issue-dsc`, { issuedDate, caId: caId || o.caId });
-      toast.success("DSC issued"); load(); onReload();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Could not issue DSC");
-    }
-  };
   const refund = async () => {
     if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
     try {
@@ -159,12 +135,6 @@ function OrderDetail({ orderId, onClose, onReload }) {
               <KV k="Product" v={o.productName} /><KV k="Amount" v={`₹${o.totalAmount}`} /><KV k="Payment" v={o.paymentStatus} /><KV k="Invoice" v={o.invoiceNo || "—"} mono />
               <KV k="Payment ID" v={o.cashfreePaymentId || o.paymentId || o.razorpayPaymentId || "—"} mono />
               {!o.invoiceNo && <Button size="sm" data-testid="gen-invoice-btn" onClick={genInvoice} className="mt-2 w-full rounded-lg bg-gradient-to-r from-purple-700 to-navy-800 text-white h-8">Generate Manual Invoice</Button>}
-            </Box>
-            <Box title="Certifying Authority">
-              <Select value={o.caId || ""} onValueChange={setCA} disabled={isLockedAfterDelivery}>
-                <SelectTrigger data-testid="assign-ca" className="mt-1"><SelectValue placeholder="Assign CA" /></SelectTrigger>
-                <SelectContent>{d.cas.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
-              </Select>
             </Box>
             <Box title="Documents">
               {d.documents.length === 0 && <p className="text-sm text-slate-400">No documents uploaded.</p>}
@@ -204,10 +174,6 @@ function OrderDetail({ orderId, onClose, onReload }) {
                 </p>
               )}
             </Box>
-            <Box title="Issue DSC">
-              <FieldS label="Issue Date" type="date" v={issuedDate} on={setIssuedDate} disabled={isLockedAfterDelivery} testId="issue-date" />
-              <Button data-testid="issue-dsc-btn" disabled={isLockedAfterDelivery} onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
-            </Box>
             <Box title="Timeline"><OrderTimeline currentStage={o.workflowStage} orderStatus={o.orderStatus} paymentStatus={o.paymentStatus} /></Box>
             {o.refundRequested && o.orderStatus !== "Refunded" && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -224,4 +190,3 @@ function OrderDetail({ orderId, onClose, onReload }) {
 }
 const Box = ({ title, children }) => (<div className="rounded-xl border border-slate-200 p-4"><h4 className="font-semibold text-navy-900 text-sm mb-2">{title}</h4><div className="space-y-1 text-sm">{children}</div></div>);
 const KV = ({ k, v, mono }) => (<div className="flex justify-between"><span className="text-slate-400">{k}</span><span className={`font-medium text-navy-800 ${mono ? "font-mono text-xs" : ""}`}>{v}</span></div>);
-const FieldS = ({ label, v, on, disabled, type = "text", testId }) => (<div><Label className="text-[11px]">{label}</Label><Input data-testid={testId} type={type} value={v} disabled={disabled} onChange={(e) => on(e.target.value)} className="mt-0.5 h-9 text-xs" /></div>);

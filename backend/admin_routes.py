@@ -176,9 +176,14 @@ def _compute_expiry_date(issued_date_str: str, validity_str: str) -> str:
 
 
 def _ensure_order_not_delivered(order: dict):
-    """Block further admin mutations once an order has been Delivered or Completed."""
-    if order and (order.get("workflowStage") in ("Delivered", "Completed") or order.get("orderStatus") == "Completed"):
-        raise HTTPException(400, "Order is already Delivered/Completed and cannot be updated again.")
+    """Block further admin mutations once an order has been Delivered, Completed, or Refunded."""
+    if order and (
+        order.get("workflowStage") in ("Delivered", "Completed", "Refunded")
+        or order.get("orderStatus") in ("Completed", "Refunded")
+        or order.get("paymentStatus") == "Refunded"
+    ):
+        state = "Refunded" if (order.get("orderStatus") == "Refunded" or order.get("paymentStatus") == "Refunded" or order.get("workflowStage") == "Refunded") else "Delivered/Completed"
+        raise HTTPException(400, f"Order is already {state} and cannot be updated again.")
 
 
 @admin_router.put("/admin/orders/{order_id}/status")
