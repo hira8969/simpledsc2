@@ -98,6 +98,35 @@ const CONTENT = {
       ],
     ],
   },
+  shipping: {
+    title: "Shipping & Token Delivery Policy",
+    seoTitle: "Shipping & USB Token Delivery Policy | SimplDSC – TSMTX SOLUTIONS PRIVATE LIMITED",
+    seoDesc: "Read SimplDSC shipping, dispatch timelines, and Pan-India USB cryptographic token delivery policy by TSMTX SOLUTIONS PRIVATE LIMITED.",
+    path: "/shipping",
+    intro: `This Shipping and Delivery Policy explains how cryptographic USB tokens (ePass2003, Watchdata PROXKey, mToken, and Innait modules) ordered through SimpleDSC are dispatched across India by ${SITE.companyLegalName}.`,
+    body: [
+      [
+        "1. Digital Issuance & Dispatch Timeline",
+        "Once your KYC documents and video verification are approved by the licensed Certifying Authority, your Digital Signature Certificate is provisioned onto a certified cryptographic USB token and dispatched within 1–2 business days."
+      ],
+      [
+        "2. Pan-India Delivery Coverage",
+        "We deliver across India through tracked courier partners. Standard delivery to metro and Tier-1 cities typically takes 2–4 business days, while Tier-2/3 and remote PIN codes may take 4–7 business days."
+      ],
+      [
+        "3. Order & Shipment Tracking",
+        "Once dispatched, your courier tracking number and AWB details are updated directly in your SimplDSC Client Dashboard under My Orders."
+      ],
+      [
+        "4. Paperless Reuse of Existing Tokens",
+        "If you already possess a compatible FIPS USB crypto token and choose to download your renewed/new certificate onto your existing token, physical shipping is not required."
+      ],
+      [
+        "5. Damaged or Missing Shipments",
+        `If a package arrives tampered or damaged, please contact us within 48 hours of delivery at ${SITE.email} or ${SITE.phone} with your Order ID for prompt replacement.`
+      ],
+    ],
+  },
 };
 
 export default function Legal({ type }) {

@@ -1316,41 +1316,96 @@ async def validate_coupon(code: str, productId: str, user: Optional[dict] = Depe
 
 from admin_routes import admin_router  # noqa: E402
 from agent_routes import agent_router  # noqa: E402
+from blog_routes import blog_router, seed_draft_blogs  # noqa: E402
 
-STATIC_PAGES = [("/", "1.0", "daily"), ("/products", "0.9", "daily"), ("/pricing", "0.8", "weekly"),
-                ("/use-cases", "0.7", "monthly"), ("/about", "0.6", "monthly"), ("/resources", "0.6", "monthly"),
-                ("/contact", "0.5", "monthly"), ("/partner", "0.5", "monthly"), ("/agent", "0.5", "monthly"),
-                ("/faqs", "0.6", "monthly"), ("/terms", "0.3", "yearly"), ("/privacy", "0.3", "yearly"),
-                ("/refund", "0.3", "yearly")]
+STATIC_PAGES = [
+    ("/", "1.0", "daily"),
+    ("/products", "0.9", "daily"),
+    ("/pricing", "0.9", "weekly"),
+    ("/use-cases", "0.8", "monthly"),
+    ("/faqs", "0.8", "monthly"),
+    ("/blog", "0.8", "weekly"),
+    ("/resources", "0.7", "monthly"),
+    ("/about", "0.7", "monthly"),
+    ("/contact", "0.7", "monthly"),
+    ("/partner", "0.7", "monthly"),
+    ("/class-3-dsc", "0.9", "weekly"),
+    ("/individual-dsc", "0.8", "weekly"),
+    ("/organization-dsc", "0.8", "weekly"),
+    ("/dgft-dsc", "0.8", "weekly"),
+    ("/dsc-renewal", "0.8", "weekly"),
+    ("/dsc-for-gst", "0.8", "weekly"),
+    ("/dsc-for-income-tax", "0.8", "weekly"),
+    ("/dsc-for-mca", "0.8", "weekly"),
+    ("/dsc-for-epfo", "0.8", "weekly"),
+    ("/dsc-for-e-tendering", "0.8", "weekly"),
+    ("/dsc-usb-token", "0.8", "weekly"),
+    ("/digital-signature-price", "0.9", "weekly"),
+    ("/combo-dsc", "0.8", "weekly"),
+    ("/terms", "0.3", "yearly"),
+    ("/privacy", "0.3", "yearly"),
+    ("/refund", "0.3", "yearly"),
+    ("/shipping", "0.4", "yearly"),
+]
+
 
 async def _canonical_base() -> str:
     s = await db.website_settings.find_one({"_id": "singleton"})
-    base = (s or {}).get("seoDefaults", {}).get("canonicalBase") or "https://simpldsc.in"
+    base = (s or {}).get("seoDefaults", {}).get("canonicalBase") or "https://www.simpldsc.com"
+    if "simpldsc.in" in base:
+        base = "https://www.simpldsc.com"
     return base.rstrip("/")
 
+
 @api.get("/sitemap.xml")
+@app.get("/sitemap.xml")
 async def sitemap_xml():
     base = await _canonical_base()
-    products = await db.products.find({"active": True}, {"_id": 0, "slug": 1, "updatedAt": 1}).to_list(500)
-    rows = [f'  <url><loc>{base}{p}</loc><changefreq>{f}</changefreq><priority>{pr}</priority></url>'
-            for p, pr, f in STATIC_PAGES]
+    today_str = now_iso()[:10]
+    products = await db.products.find({"active": {"$ne": False}}, {"_id": 0, "slug": 1, "updatedAt": 1}).to_list(500)
+    blogs = await db.blogs.find({"status": "published"}, {"_id": 0, "slug": 1, "updatedAt": 1, "publishedAt": 1}).to_list(500)
+    rows = [
+        f'  <url><loc>{base}{p}</loc><lastmod>{today_str}</lastmod><changefreq>{f}</changefreq><priority>{pr}</priority></url>'
+        for p, pr, f in STATIC_PAGES
+    ]
     for prod in products:
-        lm = f'<lastmod>{prod["updatedAt"][:10]}</lastmod>' if prod.get("updatedAt") else ""
+        lm = f'<lastmod>{prod["updatedAt"][:10]}</lastmod>' if prod.get("updatedAt") else f'<lastmod>{today_str}</lastmod>'
         rows.append(f'  <url><loc>{base}/products/{prod["slug"]}</loc>{lm}<changefreq>weekly</changefreq><priority>0.8</priority></url>')
+    for post in blogs:
+        lm_date = (post.get("updatedAt") or post.get("publishedAt") or today_str)[:10]
+        rows.append(f'  <url><loc>{base}/blog/{post["slug"]}</loc><lastmod>{lm_date}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>')
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "\n".join(rows) + "\n</urlset>"
     return Response(content=xml, media_type="application/xml")
 
+
 @api.get("/robots.txt")
+@app.get("/robots.txt")
 async def robots_txt():
     base = await _canonical_base()
-    txt = f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /dashboard\n\nSitemap: {base}/sitemap.xml\n"
+    txt = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /admin\n"
+        "Disallow: /admin/\n"
+        "Disallow: /client\n"
+        "Disallow: /client/\n"
+        "Disallow: /agent\n"
+        "Disallow: /agent/\n"
+        "Disallow: /dashboard\n"
+        "Disallow: /dashboard/\n"
+        "Disallow: /api/\n\n"
+        f"Sitemap: {base}/sitemap.xml\n"
+    )
     return PlainTextResponse(content=txt)
+
 
 api.include_router(admin_router)
 api.include_router(agent_router)
+api.include_router(blog_router)
 app.include_router(api)
 app.include_router(admin_router)
 app.include_router(agent_router)
+app.include_router(blog_router)
 
 @app.get("/health")
 @api.get("/health")
@@ -1529,6 +1584,7 @@ async def _scheduler():
 async def on_startup():
     try:
         await seed_module.seed_all()
+        await seed_draft_blogs()
     except Exception as e:
         logger.warning(f"Seed startup warning: {e}")
     # indexes
@@ -1544,6 +1600,7 @@ async def on_startup():
         await db.dscs.create_index("userId")
         await db.product_images.create_index("id", unique=True)
         await db.used_widget_tokens.create_index("token", unique=True, sparse=True)
+        await db.blogs.create_index("slug", unique=True)
     except Exception as e:
         logger.warning(f"Index creation warning: {e}")
     try:

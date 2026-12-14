@@ -116,6 +116,8 @@ export function Seo({
   type = "website",
   breadcrumbs,
   schema,
+  extraSchema,
+  articleMeta,
 }) {
   useEffect(() => {
     // 1. Document Title
@@ -159,6 +161,16 @@ export function Seo({
     if (description) upsertName("twitter:description", description);
     upsertName("twitter:image", fullImage);
 
+    // 5b. Optional Article Meta + Webmaster Verification (from env)
+    if (articleMeta?.publishedTime) upsertProp("article:published_time", articleMeta.publishedTime);
+    if (articleMeta?.modifiedTime) upsertProp("article:modified_time", articleMeta.modifiedTime);
+    if (articleMeta?.author) upsertName("author", articleMeta.author);
+
+    const gscCode = process.env.REACT_APP_GSC_VERIFICATION;
+    if (gscCode) upsertName("google-site-verification", gscCode);
+    const bingCode = process.env.REACT_APP_BING_VERIFICATION;
+    if (bingCode) upsertName("msvalidate.01", bingCode);
+
     // 6. Breadcrumbs Schema
     if (breadcrumbs && Array.isArray(breadcrumbs) && breadcrumbs.length > 0) {
       const breadcrumbList = {
@@ -176,19 +188,26 @@ export function Seo({
       upsertSchema("seo-breadcrumb-schema", null);
     }
 
-    // 7. Custom JSON-LD Schema (e.g., Product, FAQPage, Service)
+    // 7. Custom JSON-LD Schema (e.g., Product, FAQPage, Service, BlogPosting)
     if (schema) {
       upsertSchema("seo-page-schema", schema);
     } else {
       upsertSchema("seo-page-schema", null);
     }
 
+    if (extraSchema) {
+      upsertSchema("seo-extra-schema", extraSchema);
+    } else {
+      upsertSchema("seo-extra-schema", null);
+    }
+
     return () => {
       // Clean up dynamic schemas on unmount
       upsertSchema("seo-breadcrumb-schema", null);
       upsertSchema("seo-page-schema", null);
+      upsertSchema("seo-extra-schema", null);
     };
-  }, [title, description, image, canonical, index, type, breadcrumbs, schema]);
+  }, [title, description, image, canonical, index, type, breadcrumbs, schema, extraSchema, articleMeta]);
 
   return null;
 }

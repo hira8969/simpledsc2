@@ -470,7 +470,12 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
   };
 
   const finishPayment = async (ord, directInvoiceNo) => {
-    track("purchase", { orderId: ord?.orderId });
+    track("purchase", {
+      orderId: ord?.orderId,
+      transaction_id: ord?.orderId,
+      currency: "INR",
+      value: Number(ord?.totalAmount || ord?.amount || totalNow?.totalAmount || product?.price || 0),
+    });
     stopQrPolling();
     let invNo = directInvoiceNo;
     if (!invNo && ord?.orderId) {

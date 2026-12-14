@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/context/AuthContext";
 import { AdminAuthProvider } from "@/context/AdminAuthContext";
@@ -8,42 +8,56 @@ import { PurchaseProvider } from "@/context/PurchaseContext";
 import { OtpAuthModal } from "@/components/OtpAuthModal";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import PublicLayout from "@/components/PublicLayout";
-import Home from "@/pages/Home";
-import Products from "@/pages/Products";
-import ProductDetail from "@/pages/ProductDetail";
-import UseCases from "@/pages/UseCases";
-import Pricing from "@/pages/Pricing";
-import About from "@/pages/About";
-import Resources from "@/pages/Resources";
-import Contact from "@/pages/Contact";
-import Partner from "@/pages/Partner";
-import AgentLogin from "@/pages/AgentLogin";
-import AgentDashboard from "@/pages/AgentDashboard";
-import ClientLogin from "@/pages/ClientLogin";
-import Faqs from "@/pages/Faqs";
-import Legal from "@/pages/Legal";
-import Dashboard from "@/pages/Dashboard";
-import NotFound from "@/pages/NotFound";
-import AdminLogin from "@/pages/admin/AdminLogin";
+import { SEO_LANDING_PAGES } from "@/data/seoLandingPages";
+import "@/App.css";
+
+const Home = lazy(() => import("@/pages/Home"));
+const Products = lazy(() => import("@/pages/Products"));
+const ProductDetail = lazy(() => import("@/pages/ProductDetail"));
+const UseCases = lazy(() => import("@/pages/UseCases"));
+const Pricing = lazy(() => import("@/pages/Pricing"));
+const About = lazy(() => import("@/pages/About"));
+const Resources = lazy(() => import("@/pages/Resources"));
+const BlogList = lazy(() => import("@/pages/BlogList"));
+const BlogDetail = lazy(() => import("@/pages/BlogDetail"));
+const SeoLandingPage = lazy(() => import("@/pages/SeoLandingPage"));
+const Contact = lazy(() => import("@/pages/Contact"));
+const Partner = lazy(() => import("@/pages/Partner"));
+const AgentLogin = lazy(() => import("@/pages/AgentLogin"));
+const AgentDashboard = lazy(() => import("@/pages/AgentDashboard"));
+const ClientLogin = lazy(() => import("@/pages/ClientLogin"));
+const Faqs = lazy(() => import("@/pages/Faqs"));
+const Legal = lazy(() => import("@/pages/Legal"));
+const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const NotFound = lazy(() => import("@/pages/NotFound"));
+const AdminLogin = lazy(() => import("@/pages/admin/AdminLogin"));
+const AdminLayout = lazy(() => import("@/pages/admin/AdminLayout"));
+const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard"));
+const AdminOrders = lazy(() => import("@/pages/admin/AdminOrders"));
+const AdminCustomers = lazy(() => import("@/pages/admin/AdminCustomers"));
+const AdminDocuments = lazy(() => import("@/pages/admin/AdminDocuments"));
+const AdminDSCs = lazy(() => import("@/pages/admin/AdminDSCs"));
+const AdminCatalog = lazy(() => import("@/pages/admin/AdminCatalog"));
+const AdminBlogs = lazy(() => import("@/pages/admin/AdminBlogs"));
+const AdminLeads = lazy(() => import("@/pages/admin/AdminLeads"));
+const AdminPartners = lazy(() => import("@/pages/admin/AdminPartners"));
+const AdminPayments = lazy(() => import("@/pages/admin/AdminPayments"));
+const AdminSupport = lazy(() => import("@/pages/admin/AdminSupport"));
+const AdminNotifications = lazy(() => import("@/pages/admin/AdminNotifications"));
+const AdminSystem = lazy(() => import("@/pages/admin/AdminSystem"));
+
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center text-sm text-slate-400">
+      Loading…
+    </div>
+  );
+}
 
 function RedirectPreserveQuery({ to }) {
   const { search } = useLocation();
   return <Navigate to={`${to}${search || ""}`} replace />;
 }
-import AdminLayout from "@/pages/admin/AdminLayout";
-import AdminDashboard from "@/pages/admin/AdminDashboard";
-import AdminOrders from "@/pages/admin/AdminOrders";
-import AdminCustomers from "@/pages/admin/AdminCustomers";
-import AdminDocuments from "@/pages/admin/AdminDocuments";
-import AdminDSCs from "@/pages/admin/AdminDSCs";
-import AdminCatalog from "@/pages/admin/AdminCatalog";
-import AdminLeads from "@/pages/admin/AdminLeads";
-import AdminPartners from "@/pages/admin/AdminPartners";
-import AdminPayments from "@/pages/admin/AdminPayments";
-import AdminSupport from "@/pages/admin/AdminSupport";
-import AdminNotifications from "@/pages/admin/AdminNotifications";
-import AdminSystem from "@/pages/admin/AdminSystem";
-import "@/App.css";
 
 function ReferralTracker() {
   const location = useLocation();
@@ -67,6 +81,7 @@ export default function App() {
             <PurchaseProvider>
               <OtpAuthModal />
               <Toaster position="top-center" richColors />
+              <Suspense fallback={<PageLoader />}>
               <Routes>
                 {/* Public Storefront Routes */}
                 <Route element={<PublicLayout />}>
@@ -77,12 +92,22 @@ export default function App() {
                   <Route path="/pricing" element={<Pricing />} />
                   <Route path="/about" element={<About />} />
                   <Route path="/resources" element={<Resources />} />
+                  <Route path="/blog" element={<BlogList />} />
+                  <Route path="/blog/:slug" element={<BlogDetail />} />
                   <Route path="/contact" element={<Contact />} />
                   <Route path="/partner" element={<Partner agent />} />
                   <Route path="/faqs" element={<Faqs />} />
                   <Route path="/terms" element={<Legal type="terms" />} />
                   <Route path="/privacy" element={<Legal type="privacy" />} />
                   <Route path="/refund" element={<Legal type="refund" />} />
+                  <Route path="/shipping" element={<Legal type="shipping" />} />
+                  {Object.values(SEO_LANDING_PAGES).map((page) => (
+                    <Route
+                      key={page.slug}
+                      path={page.slug}
+                      element={<SeoLandingPage page={page} />}
+                    />
+                  ))}
                 </Route>
 
                 {/* Authentication Routes */}
@@ -109,6 +134,7 @@ export default function App() {
                   <Route path="dscs" element={<AdminDSCs />} />
                   <Route path="catalog" element={<AdminCatalog />} />
                   <Route path="products" element={<AdminCatalog />} />
+                  <Route path="blogs" element={<AdminBlogs />} />
                   <Route path="leads" element={<AdminLeads />} />
                   <Route path="partners" element={<AdminPartners />} />
                   <Route path="agents" element={<AdminPartners />} />
@@ -162,6 +188,7 @@ export default function App() {
                 {/* 404 Catch-All */}
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </Suspense>
             </PurchaseProvider>
           </AuthProvider>
         </AgentAuthProvider>

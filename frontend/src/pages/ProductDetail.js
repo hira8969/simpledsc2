@@ -4,7 +4,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { usePurchase } from "@/context/PurchaseContext";
 import api from "@/lib/api";
-import { track } from "@/lib/analytics";
+import { track, trackViewItem, trackAddToCart } from "@/lib/analytics";
 import { Check, ArrowLeft, ShieldCheck, FileText, Star } from "lucide-react";
 import { ProductImage } from "@/components/ProductImage";
 
@@ -15,8 +15,10 @@ export default function ProductDetail() {
   const nav = useNavigate();
 
   useEffect(() => {
-    api.get(`/products/${slug}`).then((r) => { setProduct(r.data); track("product_view", { product: r.data.name }); })
-      .catch(() => nav("/products"));
+    api.get(`/products/${slug}`).then((r) => {
+      setProduct(r.data);
+      trackViewItem(r.data);
+    }).catch(() => nav("/products"));
   }, [slug, nav]);
 
   if (!product) return <div className="max-w-7xl mx-auto px-6 py-24 text-center text-slate-400">Loading…</div>;
@@ -41,7 +43,7 @@ export default function ProductDetail() {
           "@type": "Product",
           name: product.name,
           description: product.description,
-          image: product.imageUrl ? `https://www.simpldsc.com${product.imageUrl.startsWith("/") ? product.imageUrl : `/${product.imageUrl}`}` : "https://www.simpldsc.com/img/epass2003-token.png",
+          image: product.product_details_image || product.imageUrl ? `https://www.simpldsc.com${(product.product_details_image || product.imageUrl).startsWith("/") ? (product.product_details_image || product.imageUrl) : `/${product.product_details_image || product.imageUrl}`}` : "https://www.simpldsc.com/products/product-class-3-dsc-details.webp",
           category: product.category,
           brand: {
             "@type": "Brand",
@@ -118,7 +120,7 @@ export default function ProductDetail() {
               {(product.requiredDocuments || []).map((d) => <span key={d} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{d}</span>)}
             </div>
           </div>
-          <Button data-testid="detail-buy-btn" onClick={() => startPurchase(product)}
+          <Button data-testid="detail-buy-btn" onClick={() => { trackAddToCart(product); startPurchase(product); }}
             className="mt-6 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl py-6 text-base">Buy Now</Button>
           <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-400"><ShieldCheck className="h-4 w-4 text-emerald-500" /> Secure checkout · Server-verified Cashfree payment</p>
         </div>

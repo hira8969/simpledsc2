@@ -19,6 +19,7 @@ export default function Contact() {
     try {
       await api.post("/contact", form);
       track("contact_submission");
+      track("generate_lead", { source: "contact_form" });
       toast.success("Message sent! We'll get back to you soon.");
       setForm({ name: "", email: "", phone: "", message: "" });
     } catch (e) { toast.error("Could not send message"); }

@@ -16,8 +16,8 @@ const DEFAULT_IMAGE = `${PRIMARY_ORIGIN}/logo.png`;
 const ROUTES = [
   {
     path: "/",
-    title: "SimpleDSC – Digital Signatures, Made Simple | Official Website",
-    description: "Discover SimpleDSC, a digital signature platform designed to simplify your digital document and signature workflow. Explore our services and solutions.",
+    title: "Buy Digital Signature Certificate Online | SimplDSC",
+    description: "Apply for Class 3 Digital Signature Certificates online in India. Compare DSC prices, validity and USB token options for GST, MCA, income tax and e-tendering.",
     heading: "Your Trusted Digital Signature Partner in India",
     breadcrumbs: [{ name: "Home", url: "/" }],
     schema: {
@@ -25,8 +25,8 @@ const ROUTES = [
       "@type": "WebPage",
       "@id": "https://www.simpldsc.com/#webpage",
       url: "https://www.simpldsc.com/",
-      name: "SimpleDSC – Digital Signatures, Made Simple | Official Website",
-      description: "Discover SimpleDSC, a digital signature platform designed to simplify your digital document and signature workflow. Explore our services and solutions.",
+      name: "Buy Digital Signature Certificate Online | SimplDSC",
+      description: "Apply for Class 3 Digital Signature Certificates online in India. Compare DSC prices, validity and USB token options for GST, MCA, income tax and e-tendering.",
       isPartOf: { "@id": "https://www.simpldsc.com/#website" },
       about: { "@id": "https://www.simpldsc.com/#organization" },
     },
@@ -95,7 +95,7 @@ const ROUTES = [
     path: "/products/class-3-dsc",
     title: "Class 3 Digital Signature Certificate (Individual) | SimpleDSC",
     description: "Buy Class 3 Individual Digital Signature Certificate online in India. Pre-loaded on certified high-security ePass2003 USB crypto token for ITR filing, MCA-21, and GST.",
-    image: `${PRIMARY_ORIGIN}/img/epass2003-token.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-class-3-dsc-card.webp`,
     heading: "Class 3 Individual DSC",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -107,7 +107,7 @@ const ROUTES = [
       "@type": "Product",
       name: "Class 3 Individual DSC",
       description: "India's most trusted Class 3 Digital Signature Certificate. Pre-loaded on a certified high-security USB crypto token for ITR filing, MCA-21, GST portal, trademark filings, and digital PDF signing.",
-      image: `${PRIMARY_ORIGIN}/img/epass2003-token.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-class-3-dsc-card.webp`,
       category: "Class 3 DSC",
       brand: { "@type": "Brand", name: "ePass2003" },
       offers: {
@@ -141,7 +141,7 @@ const ROUTES = [
     path: "/products/etender-dsc",
     title: "Class 3 eTender DSC (Signing & Encryption) | SimpleDSC",
     description: "Buy combo Class 3 eTender Digital Signature Certificate on Watchdata ProxKey USB dongle. Required for GeM portal, CPPP, defense, and government procurement bids.",
-    image: `${PRIMARY_ORIGIN}/img/proxkey-token.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-etender-dsc-card.webp`,
     heading: "Class 3 eTender DSC",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -153,7 +153,7 @@ const ROUTES = [
       "@type": "Product",
       name: "Class 3 eTender DSC",
       description: "High-security combo Digital Signature Certificate engineered for government e-tendering. Includes Signing and Encryption certificates on a Watchdata PROXKey USB dongle for GeM, CPPP, defense, and PSU bids.",
-      image: `${PRIMARY_ORIGIN}/img/proxkey-token.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-etender-dsc-card.webp`,
       category: "eTender DSC",
       brand: { "@type": "Brand", name: "Watchdata ProxKey" },
       offers: {
@@ -185,7 +185,7 @@ const ROUTES = [
     path: "/products/dgft-dsc",
     title: "DGFT Digital Signature Certificate for Exporters & Importers | SimpleDSC",
     description: "Get DGFT Digital Signature Certificate with IEC code mapping on certified mToken crypto key for online licensing on DGFT portal and ICEGATE customs clearance.",
-    image: `${PRIMARY_ORIGIN}/img/mtoken-blue.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-dgft-dsc-card.webp`,
     heading: "DGFT Digital Signature (Import / Export)",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -197,7 +197,7 @@ const ROUTES = [
       "@type": "Product",
       name: "DGFT Digital Signature (Import / Export)",
       description: "Specially configured Digital Signature for Indian exporters and importers. Pre-mapped with your IEC code on a certified mToken crypto key for quick DGFT licensing and ICEGATE customs clearance.",
-      image: `${PRIMARY_ORIGIN}/img/mtoken-blue.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-dgft-dsc-card.webp`,
       category: "DGFT DSC",
       brand: { "@type": "Brand", name: "mToken" },
       offers: {
@@ -221,7 +221,7 @@ const ROUTES = [
     path: "/products/mca-dsc",
     title: "MCA / ROC Director Digital Signature Certificate | SimpleDSC",
     description: "Class 3 Digital Signature Certificate for Company Directors and Partners. Pre-configured for SPICe+ company incorporation, DIN KYC, and ROC annual filings.",
-    image: `${PRIMARY_ORIGIN}/img/mtoken-purple.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-mca-dsc-card.webp`,
     heading: "MCA / ROC Director DSC",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -233,7 +233,7 @@ const ROUTES = [
       "@type": "Product",
       name: "MCA / ROC Director DSC",
       description: "Designed specifically for Company Directors and Partners. Seamlessly submit ROC annual returns, DIR-3 KYC, DIN approvals, and SPICe+ incorporation forms on the Ministry of Corporate Affairs portal.",
-      image: `${PRIMARY_ORIGIN}/img/mtoken-purple.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-mca-dsc-card.webp`,
       category: "MCA DSC",
       brand: { "@type": "Brand", name: "mToken" },
       offers: {
@@ -257,7 +257,7 @@ const ROUTES = [
     path: "/products/document-signer-dsc",
     title: "Document Signer Certificate – Automated Bulk PDF Signing | SimpleDSC",
     description: "Organizational Document Signer Certificate for automated bulk PDF signing, ERP integration, Tally / SAP invoicing, and GST e-invoicing compliance.",
-    image: `${PRIMARY_ORIGIN}/img/innait-token.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-document-signer-dsc-card.webp`,
     heading: "Document Signer Certificate (Bulk / Automated)",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -269,7 +269,7 @@ const ROUTES = [
       "@type": "Product",
       name: "Document Signer Certificate (Bulk / Automated)",
       description: "Heavy-duty organizational certificate for automated, high-volume digital signing. Integrates directly with ERPs, invoicing pipelines, and accounting software for tamper-proof corporate document signing.",
-      image: `${PRIMARY_ORIGIN}/img/innait-token.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-document-signer-dsc-card.webp`,
       category: "Document Signer DSC",
       brand: { "@type": "Brand", name: "Innait" },
       offers: {
@@ -293,7 +293,7 @@ const ROUTES = [
     path: "/products/class-2-dsc",
     title: "Class 3 Organization Digital Signature Certificate | SimpleDSC",
     description: "Class 3 Organization Named Digital Signature Certificate on blue cryptographic USB token for corporate banking, GST return signing, and corporate compliance.",
-    image: `${PRIMARY_ORIGIN}/img/blue-token.png`,
+    image: `${PRIMARY_ORIGIN}/products/product-class-2-dsc-card.webp`,
     heading: "Class 3 Organization DSC (Signing + Token)",
     breadcrumbs: [
       { name: "Home", url: "/" },
@@ -305,7 +305,7 @@ const ROUTES = [
       "@type": "Product",
       name: "Class 3 Organization DSC (Signing + Token)",
       description: "Authenticates both the individual representative and the company name. Includes a premium blue cryptographic USB token, ideal for corporate banking, GST return signing, and legal compliance.",
-      image: `${PRIMARY_ORIGIN}/img/blue-token.png`,
+      image: `${PRIMARY_ORIGIN}/products/product-class-2-dsc-card.webp`,
       category: "Class 2 DSC",
       brand: { "@type": "Brand", name: "ePass2003" },
       offers: {
@@ -594,6 +594,47 @@ const ROUTES = [
       </article>
     `,
   },
+  {
+    path: "/shipping",
+    title: "Shipping & USB Token Delivery Policy | SimplDSC",
+    description: "Read SimplDSC's Shipping and USB Crypto Token Delivery Policy including dispatch timelines, pan-India courier coverage, and paperless renewal options.",
+    heading: "Shipping & USB Token Delivery Policy",
+    breadcrumbs: [
+      { name: "Home", url: "/" },
+      { name: "Shipping Policy", url: "/shipping" },
+    ],
+    semanticHtml: `
+      <article>
+        <h1>Shipping &amp; USB Token Delivery Policy</h1>
+        <p>Once your Digital Signature Certificate application clears CCA eKYC and video verification, your FIPS USB crypto token is dispatched within 24–48 business hours across India.</p>
+      </article>
+    `,
+  },
+  {
+    path: "/blog",
+    title: "DSC Guides, Tutorials & Digital Signature Blog | SimplDSC",
+    description: "Read expert guides on Class 3 Digital Signature Certificates, GST/ITR/MCA filings, e-tendering, DSC renewal, required documents, and USB token setup in India.",
+    heading: "SimplDSC Blog & Guides",
+    breadcrumbs: [
+      { name: "Home", url: "/" },
+      { name: "Blog", url: "/blog" },
+    ],
+    semanticHtml: `
+      <header>
+        <h1>SimplDSC Blog &amp; Guides</h1>
+        <p>Practical guides on Digital Signature Certificates, CCA eKYC, GST, Income Tax, MCA, and e-tendering in India.</p>
+      </header>
+      <main>
+        <ul>
+          <li><a href="/class-3-dsc">Class 3 Digital Signature Certificate Guide</a></li>
+          <li><a href="/digital-signature-price">Digital Signature Certificate Price in India</a></li>
+          <li><a href="/dsc-renewal">How to Renew DSC Online</a></li>
+          <li><a href="/dsc-for-gst">DSC for GST Registration &amp; Filings</a></li>
+          <li><a href="/dsc-for-e-tendering">DSC for Government e-Tendering</a></li>
+        </ul>
+      </main>
+    `,
+  },
   // Application & Auth Routes (pre-rendered SPA shells to guarantee 200 OK on Vercel)
   {
     path: "/admin",
@@ -632,6 +673,48 @@ const ROUTES = [
     noindex: true,
   },
 ];
+
+function loadSeoLandingRoutes() {
+  const dataPath = path.resolve(__dirname, "../src/data/seoLandingPages.js");
+  if (!fs.existsSync(dataPath)) return [];
+  const src = fs.readFileSync(dataPath, "utf8").replace(/export\s+const\s+SEO_LANDING_PAGES\s*=/, "return ");
+  const pagesMap = new Function(src)();
+  return Object.values(pagesMap).map((page) => ({
+    path: page.slug,
+    title: page.title,
+    description: page.description,
+    heading: page.h1,
+    breadcrumbs: [
+      { name: "Home", url: "/" },
+      { name: page.h1, url: page.slug },
+    ],
+    schema: page.faqs?.length
+      ? {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: page.faqs.map((f) => ({
+            "@type": "Question",
+            name: f.q,
+            acceptedAnswer: { "@type": "Answer", text: f.a },
+          })),
+        }
+      : null,
+    semanticHtml: `
+      <article>
+        <h1>${escapeHtml(page.h1)}</h1>
+        <p>${escapeHtml(page.intro)}</p>
+        <h2>Key Use Cases &amp; Portals</h2>
+        <ul>${(page.useCases || []).map((u) => `<li>${escapeHtml(u)}</li>`).join("")}</ul>
+        <h2>Documents Required</h2>
+        <ul>${(page.documents || []).map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
+        <h2>Frequently Asked Questions</h2>
+        <dl>${(page.faqs || []).map((f) => `<dt><strong>${escapeHtml(f.q)}</strong></dt><dd>${escapeHtml(f.a)}</dd>`).join("")}</dl>
+      </article>
+    `,
+  }));
+}
+
+const ALL_ROUTES = [...ROUTES, ...loadSeoLandingRoutes()];
 
 function upsertTagRegex(html, regex, replacementTag, fallbackBeforeTag = "</head>") {
   if (regex.test(html)) {
@@ -766,10 +849,10 @@ function run() {
   // Strip previous dynamic Breadcrumb and Product schemas so they don't duplicate
   templateHtml = templateHtml.replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":(?:(?!WebSite|Organization).)*?<\/script>/gis, '');
 
-  console.log(`🚀 Starting static page generation for ${ROUTES.length} canonical routes...`);
+  console.log(`🚀 Starting static page generation for ${ALL_ROUTES.length} canonical routes...`);
 
   let count = 0;
-  for (const route of ROUTES) {
+  for (const route of ALL_ROUTES) {
     const pageHtml = buildRouteHtml(templateHtml, route);
     let targetFile;
 

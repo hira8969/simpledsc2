@@ -14,6 +14,14 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "https://simpledsc-3.onrender.com/api/sitemap.xml"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "https://simpledsc-3.onrender.com/api/robots.txt"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "https://simpledsc-3.onrender.com/api/$1"
     },

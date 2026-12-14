@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import api from "@/lib/api";
 import {
   LayoutDashboard, ShoppingCart, Users, FileCheck2, ShieldCheck, Package,
-  MessageSquare, Settings2, LogOut, Search, Menu, Bell, Handshake, CreditCard,
+  MessageSquare, Settings2, LogOut, Search, Menu, Bell, Handshake, CreditCard, BookOpen,
 } from "lucide-react";
 
 const NAV = [
@@ -17,6 +17,7 @@ const NAV = [
   { to: "/admin/documents", label: "Documents", icon: FileCheck2 },
   { to: "/admin/dscs", label: "DSC & Expiry", icon: ShieldCheck },
   { to: "/admin/catalog", label: "Catalog", icon: Package },
+  { to: "/admin/blogs", label: "Blog & SEO", icon: BookOpen },
   { to: "/admin/leads", label: "Leads & Support", icon: MessageSquare },
   { to: "/admin/partners", label: "Partners", icon: Handshake },
   { to: "/admin/payments", label: "Payments", icon: CreditCard },

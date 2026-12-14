@@ -60,6 +60,7 @@ export default function Partner({ agent = false }) {
         // Partnership Lead
         await api.post("/partnership", { ...form, businessType: agent ? "DSC Agent" : form.businessType });
         track("partnership_submission", { type: agent ? "agent" : "partner" });
+        track("generate_lead", { source: agent ? "agent_partner_form" : "partner_form" });
         toast.success("Partnership request submitted! Our onboarding team will contact you shortly.");
         setForm({
           name: "", business: "", mobile: "", email: "", city: "", state: "", password: "",

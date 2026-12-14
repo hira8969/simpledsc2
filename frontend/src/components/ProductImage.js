@@ -34,7 +34,7 @@ export function resolveImageUrl(src) {
   if (trimmed.startsWith("/api/media/") || trimmed.startsWith("api/media/")) {
     const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
     const backendUrl = (
-      process.env.REACT_APP_BACKEND_URL || "https://simpledsc2.onrender.com"
+      process.env.REACT_APP_BACKEND_URL || "https://simpledsc-3.onrender.com"
     ).replace(/\/$/, "");
     return `${backendUrl}${cleanPath}`;
   }

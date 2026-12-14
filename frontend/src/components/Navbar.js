@@ -14,6 +14,7 @@ const NAV = [
   { label: "Products", to: "/products" },
   { label: "Use Cases", to: "/use-cases" },
   { label: "Pricing", to: "/pricing" },
+  { label: "Blog", to: "/blog" },
   { label: "About", to: "/about" },
   { label: "Resources", to: "/resources" },
 ];

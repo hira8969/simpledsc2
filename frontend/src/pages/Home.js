@@ -21,12 +21,12 @@ const TRUST = [
   { icon: Lock, label: "Secure & Encrypted" },
 ];
 const USE_CASES = [
-  { icon: Building2, title: "Company Registration", desc: "Incorporate companies and sign MCA-21 SPICe+ forms." },
-  { icon: FileText, title: "GST Filing", desc: "Register and file GST returns with a valid Class 3 DSC." },
-  { icon: Landmark, title: "Income Tax e-Filing", desc: "Digitally sign and submit income tax returns." },
-  { icon: Gavel, title: "MCA Filings", desc: "File ROC forms, DIN and annual compliance." },
-  { icon: Ship, title: "eTender Participation", desc: "Bid on government tenders and GeM procurement." },
-  { icon: PenLine, title: "Document Signing", desc: "Legally sign PDFs, agreements and invoices." },
+  { icon: Building2, title: "Company Registration", desc: "Incorporate companies and sign MCA-21 SPICe+ forms.", to: "/dsc-for-mca" },
+  { icon: FileText, title: "GST Filing", desc: "Register and file GST returns with a valid Class 3 DSC.", to: "/dsc-for-gst" },
+  { icon: Landmark, title: "Income Tax e-Filing", desc: "Digitally sign and submit income tax returns.", to: "/dsc-for-income-tax" },
+  { icon: Gavel, title: "MCA Filings", desc: "File ROC forms, DIN and annual compliance.", to: "/dsc-for-mca" },
+  { icon: Ship, title: "eTender Participation", desc: "Bid on government tenders and GeM procurement.", to: "/dsc-for-e-tendering" },
+  { icon: PenLine, title: "Document Signing", desc: "Legally sign PDFs, agreements and invoices.", to: "/class-3-dsc" },
 ];
 const STEPS = [
   { n: 1, title: "Fill the Form", desc: "Provide basic details and select your DSC." },
@@ -51,16 +51,16 @@ export default function Home() {
   return (
     <div>
       <Seo
-        title="SimpleDSC – Digital Signatures, Made Simple | Official Website"
-        description="Discover SimpleDSC, a digital signature platform designed to simplify your digital document and signature workflow. Explore our services and solutions."
+        title="Buy Digital Signature Certificate Online | SimplDSC"
+        description="Apply for Class 3 Digital Signature Certificates online in India. Compare DSC prices, validity and USB token options for GST, MCA, income tax and e-tendering."
         canonical="/"
         schema={{
           "@context": "https://schema.org",
           "@type": "WebPage",
           "@id": "https://www.simpldsc.com/#webpage",
           "url": "https://www.simpldsc.com/",
-          "name": "SimpleDSC – Digital Signatures, Made Simple | Official Website",
-          "description": "Discover SimpleDSC, a digital signature platform designed to simplify your digital document and signature workflow. Explore our services and solutions.",
+          "name": "Buy Digital Signature Certificate Online | SimplDSC",
+          "description": "Apply for Class 3 Digital Signature Certificates online in India. Compare DSC prices, validity and USB token options for GST, MCA, income tax and e-tendering.",
           "isPartOf": { "@id": "https://www.simpldsc.com/#website" },
           "about": { "@id": "https://www.simpldsc.com/#organization" }
         }}
@@ -71,7 +71,7 @@ export default function Home() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-6">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-white/70 px-3 py-1 text-xs font-semibold text-purple-700">
-                <ShieldCheck className="h-3.5 w-3.5" /> CCA-Compliant · Paperless eKYC
+                <ShieldCheck className="h-3.5 w-3.5" /> CCA-Compliant Â· Paperless eKYC
               </span>
               <h1 className="responsive-hero-title mt-5 font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.05] text-navy-900">
                 Your Trusted <span className="bg-gradient-to-r from-purple-600 to-purple-500 bg-clip-text text-transparent">Digital Signature</span> Partner in India
@@ -108,7 +108,7 @@ export default function Home() {
                     onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = "/img/proxkey-token.png"; }} />
                   <div className="absolute bottom-6 left-6 z-20 rounded-2xl bg-white/95 backdrop-blur px-4 py-3 shadow-lg border border-slate-100">
                     <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="text-xs font-semibold text-navy-800">DSC Issued & Verified</span></div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Class 3 · FIPS Token</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">Class 3 Â· FIPS Token</p>
                   </div>
                 </div>
               </div>
@@ -125,11 +125,11 @@ export default function Home() {
         </div>
         <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {USE_CASES.map((u, i) => (
-            <div key={u.title} className="animate-rise rounded-2xl border border-slate-200 bg-white p-6 hover:shadow-lg hover:border-purple-200 transition-all" style={{ animationDelay: `${i * 50}ms` }}>
+            <Link key={u.title} to={u.to} className="group animate-rise rounded-2xl border border-slate-200 bg-white p-6 hover:shadow-lg hover:border-purple-200 transition-all" style={{ animationDelay: `${i * 50}ms` }}>
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><u.icon className="h-5 w-5" /></div>
-              <h3 className="mt-4 font-display text-lg font-bold text-navy-900">{u.title}</h3>
+              <h3 className="mt-4 font-display text-lg font-bold text-navy-900 group-hover:text-purple-700 transition-colors">{u.title}</h3>
               <p className="mt-1.5 text-sm text-slate-500">{u.desc}</p>
-            </div>
+            </Link>
           ))}
         </div>
       </section>
@@ -191,7 +191,7 @@ export default function Home() {
           {cas.map((c) => (
             <div key={c.id} className="group flex flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-white p-5 text-center hover:border-purple-300 hover:shadow-md transition-all">
               {c.logoUrl ? (
-                <img src={c.logoUrl} alt={c.name} className="h-9 w-auto object-contain mb-2" />
+                <img src={c.logoUrl} alt={`${c.name} Licensed Certifying Authority`} width="36" height="36" loading="lazy" decoding="async" className="h-9 w-auto object-contain mb-2" />
               ) : (
                 <div className="h-10 w-10 rounded-xl bg-purple-50 group-hover:bg-purple-100 text-purple-700 flex items-center justify-center mb-2 transition-colors">
                   <ShieldCheck className="h-5 w-5" />

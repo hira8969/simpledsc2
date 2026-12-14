@@ -26,6 +26,7 @@ export function Footer() {
                 ["Products", "/products"],
                 ["Pricing", "/pricing"],
                 ["Use Cases", "/use-cases"],
+                ["Blog", "/blog"],
                 ["Resources", "/resources"],
                 ["Partner With Us", "/partner"],
                 ["About", "/about"],
@@ -37,7 +38,7 @@ export function Footer() {
           <div>
             <h4 className="text-white font-semibold text-sm mb-4">Legal & Support</h4>
             <ul className="space-y-2.5 text-sm">
-              {[["Terms & Conditions","/terms"],["Privacy Policy","/privacy"],["Refund Policy","/refund"],["FAQs","/faqs"],["Contact","/contact"]].map(([l,t]) => (
+              {[["Terms & Conditions","/terms"],["Privacy Policy","/privacy"],["Refund Policy","/refund"],["Shipping Policy","/shipping"],["FAQs","/faqs"],["Contact","/contact"]].map(([l,t]) => (
                 <li key={t}><Link to={t} className="text-slate-400 hover:text-white transition-colors">{l}</Link></li>
               ))}
             </ul>
