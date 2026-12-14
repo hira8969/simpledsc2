@@ -1399,6 +1399,11 @@ async def robots_txt():
     return PlainTextResponse(content=txt)
 
 
+@api.get("/health")
+async def api_health_check():
+    return {"status": "ok", "service": "SimplDSC API", "time": now_iso()}
+
+
 api.include_router(admin_router)
 api.include_router(agent_router)
 api.include_router(blog_router)
@@ -1408,7 +1413,6 @@ app.include_router(agent_router)
 app.include_router(blog_router)
 
 @app.get("/health")
-@api.get("/health")
 async def health_check():
     return {"status": "ok", "service": "SimplDSC API", "time": now_iso()}
 

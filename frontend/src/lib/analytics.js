@@ -4,6 +4,7 @@ const GA_ID = process.env.REACT_APP_GA_MEASUREMENT_ID || "";
 const GTM_ID = process.env.REACT_APP_GTM_ID || "";
 
 let initialized = false;
+let initialPageTracked = false;
 
 export function initAnalytics() {
   if (initialized || typeof window === "undefined" || typeof document === "undefined") return;
@@ -30,6 +31,24 @@ export function initAnalytics() {
     s.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(GTM_ID)}`;
     document.head.appendChild(s);
   }
+}
+
+export function trackPageView(path) {
+  try {
+    initAnalytics();
+    if (!initialPageTracked) {
+      initialPageTracked = true;
+      return;
+    }
+    if (typeof window !== "undefined") {
+      if (GA_ID && typeof window.gtag === "function") {
+        window.gtag("config", GA_ID, { page_path: path, anonymize_ip: true });
+      }
+      if (GTM_ID && Array.isArray(window.dataLayer)) {
+        window.dataLayer.push({ event: "virtual_page_view", page_path: path });
+      }
+    }
+  } catch (e) { /* silent */ }
 }
 
 const PII_KEYS = new Set(["email", "mobile", "phone", "pan", "aadhaar", "password", "otp", "address", "name"]);

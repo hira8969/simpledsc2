@@ -9,6 +9,7 @@ import { OtpAuthModal } from "@/components/OtpAuthModal";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import PublicLayout from "@/components/PublicLayout";
 import { SEO_LANDING_PAGES } from "@/data/seoLandingPages";
+import { trackPageView } from "@/lib/analytics";
 import "@/App.css";
 
 const Home = lazy(() => import("@/pages/Home"));
@@ -62,6 +63,7 @@ function RedirectPreserveQuery({ to }) {
 function ReferralTracker() {
   const location = useLocation();
   useEffect(() => {
+    trackPageView(`${location.pathname}${location.search || ""}`);
     const params = new URLSearchParams(location.search);
     const ref = params.get("ref");
     if (ref) {
