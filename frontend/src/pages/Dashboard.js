@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cleanPan, validateCustomerProfile } from "@/lib/validators";
 import {
   LayoutDashboard, Package, FileText, ShieldCheck, Receipt, RefreshCw, LifeBuoy,
   User, Bell, LogOut, Upload, ChevronRight, Clock, AlertTriangle, Menu,
@@ -430,19 +431,31 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
             {/* documents */}
             <div className="mt-4">
               <h4 className="font-semibold text-navy-900 mb-2 text-sm">Documents</h4>
+              {(o.orderStatus === "Re-upload Required" || o.workflowStage === "Re-upload Document Required") && (
+                <div className="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+                  <p className="font-semibold">Re-upload Document Required</p>
+                  <p>Please re-upload the required document(s) below. Once uploaded, your verification workflow will restart from the beginning.</p>
+                </div>
+              )}
               <div className="space-y-2">
                 {(o.requiredDocuments || []).map((dt) => {
                   const doc = (detail?.documents || []).find((d) => d.documentType === dt);
+                  const orderNeedsReupload =
+                    o.orderStatus === "Re-upload Required" || o.workflowStage === "Re-upload Document Required";
+                  const canReupload = !doc || doc.verificationStatus === "Rejected" || orderNeedsReupload;
                   return (
-                    <div key={dt} className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5 text-sm">
+                    <div key={dt} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
                       <span className="font-medium text-navy-800">{dt}</span>
-                      {doc ? <StatusBadge status={doc.verificationStatus} /> : (
-                        <label className="cursor-pointer text-xs font-semibold text-purple-700">
-                          <span className="inline-flex items-center gap-1"><Upload className="h-3.5 w-3.5" /> Upload</span>
-                          <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" data-testid={`order-upload-${dt.toLowerCase().replace(/\s+/g, "-")}`}
-                            onChange={(e) => e.target.files[0] && upload(dt, e.target.files[0])} />
-                        </label>
-                      )}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {doc && <StatusBadge status={doc.verificationStatus} />}
+                        {canReupload && (
+                          <label className="cursor-pointer text-xs font-semibold text-purple-700 hover:underline">
+                            <span className="inline-flex items-center gap-1"><Upload className="h-3.5 w-3.5" /> {doc ? "Re-upload" : "Upload"}</span>
+                            <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" data-testid={`order-upload-${dt.toLowerCase().replace(/\s+/g, "-")}`}
+                              onChange={(e) => e.target.files[0] && upload(dt, e.target.files[0])} />
+                          </label>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -459,7 +472,7 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
           </div>
           <div>
             <h4 className="font-semibold text-navy-900 mb-3 text-sm">Order Timeline</h4>
-            <OrderTimeline currentStage={o.workflowStage} />
+            <OrderTimeline currentStage={o.workflowStage} orderStatus={o.orderStatus} paymentStatus={o.paymentStatus} />
           </div>
         </div>
       </DialogContent>
@@ -522,6 +535,7 @@ function ProfileTab({ user }) {
     billing: user?.billing || {},
   });
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState({});
 
   useEffect(() => {
     if (user) {
@@ -535,6 +549,12 @@ function ProfileTab({ user }) {
   }, [user]);
 
   const save = async () => {
+    const check = validateCustomerProfile(p);
+    setErrors(check.errors);
+    if (!check.valid) {
+      toast.error(Object.values(check.errors)[0] || "Please fix highlighted profile fields");
+      return;
+    }
     setBusy(true);
     try {
       const payload = {
@@ -576,17 +596,17 @@ function ProfileTab({ user }) {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
           <h3 className="font-display font-bold text-navy-900">Personal Details</h3>
           <div className="rounded-lg bg-lavender-50 p-3 text-sm"><span className="text-slate-500">SimplDSC ID: </span><span className="font-mono font-semibold text-purple-700">{user.simplDscId}</span></div>
-          <PF label="Full Name" v={p.name} on={(e) => setP({ ...p, name: e.target.value })} testId="pf-name" />
+          <PF label="Full Name" v={p.name} on={(e) => setP({ ...p, name: e.target.value })} error={errors.name} testId="pf-name" />
           <PF label="Mobile" v={`+91 ${user.mobile}`} disabled />
-          <PF label="Email" v={p.email} on={(e) => setP({ ...p, email: e.target.value })} testId="pf-email" />
-          <PF label="PAN" v={p.profile.pan || ""} on={sf("pan")} testId="pf-pan" />
-          <PF label="City" v={p.profile.city || ""} on={sf("city")} testId="pf-city" />
-          <PF label="State" v={p.profile.state || ""} on={sf("state")} testId="pf-state" />
+          <PF label="Email" v={p.email} on={(e) => setP({ ...p, email: e.target.value })} error={errors.email} testId="pf-email" />
+          <PF label="PAN" v={p.profile.pan || ""} on={(e) => setP({ ...p, profile: { ...p.profile, pan: cleanPan(e.target.value) } })} error={errors.pan} testId="pf-pan" />
+          <PF label="City" v={p.profile.city || ""} on={sf("city")} error={errors.city} testId="pf-city" />
+          <PF label="State" v={p.profile.state || ""} on={sf("state")} error={errors.state} testId="pf-state" />
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
           <h3 className="font-display font-bold text-navy-900">Billing Details</h3>
           <PF label="Business / Company Name" v={p.billing.businessName || ""} on={bf("businessName")} testId="pf-biz" />
-          <PF label="GSTIN" v={p.billing.gstin || ""} on={bf("gstin")} testId="pf-gstin" />
+          <PF label="GSTIN" v={p.billing.gstin || ""} on={(e) => setP({ ...p, billing: { ...p.billing, gstin: e.target.value.toUpperCase().slice(0, 15) } })} error={errors.gstin} testId="pf-gstin" />
           <PF label="Billing Address" v={p.billing.address || ""} on={bf("address")} testId="pf-billaddr" />
           <PF label="State" v={p.billing.state || ""} on={bf("state")} testId="pf-billstate" />
           <Button data-testid="pf-save" onClick={save} disabled={busy} className="w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl mt-2">Save Changes</Button>
@@ -595,7 +615,13 @@ function ProfileTab({ user }) {
     </Section>
   );
 }
-const PF = ({ label, v, on, disabled, testId }) => (<div><Label className="text-xs">{label}</Label><Input data-testid={testId} value={v} onChange={on} disabled={disabled} className={`mt-1 ${disabled ? "bg-slate-50" : ""}`} /></div>);
+const PF = ({ label, v, on, disabled, error, testId }) => (
+  <div>
+    <Label className="text-xs">{label}</Label>
+    <Input data-testid={testId} value={v} onChange={on} disabled={disabled} className={`mt-1 ${disabled ? "bg-slate-50" : ""} ${error ? "border-rose-400" : ""}`} />
+    {error && <p className="mt-1 text-[11px] text-rose-600 font-medium">{error}</p>}
+  </div>
+);
 
 function NotificationsTab({ notifs, onReload }) {
   const read = async (id) => { await api.post(`/customer/notifications/${id}/read`); onReload(); };

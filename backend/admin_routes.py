@@ -141,6 +141,40 @@ async def admin_order_detail(order_id: str, admin: dict = Depends(get_current_ad
     cas = await db.partner_cas.find({"active": True}, {"_id": 0}).to_list(100)
     return {"order": order, "customer": user, "history": history, "documents": docs, "dsc": dsc, "cas": cas}
 
+STAGE_TO_ORDER_STATUS = {
+    "Application Created": "Payment Pending",
+    "Payment Successful": "Payment Successful",
+    "Documents Submitted": "Documents Received",
+    "Re-upload Document Required": "Re-upload Required",
+    "Documents Under Verification": "Under Verification",
+    "KYC Verification": "Under Verification",
+    "CA Submission": "Documents Verified",
+    "CA Verification": "Documents Verified",
+    "DSC Processing": "DSC Processing",
+    "DSC Issued": "DSC Ready",
+    "Token Dispatched": "DSC Ready",
+    "Delivered": "DSC Ready",
+    "Completed": "Completed",
+    "Refunded": "Refunded",
+}
+
+
+def _compute_expiry_date(issued_date_str: str, validity_str: str) -> str:
+    """Compute ISO YYYY-MM-DD expiry date from issue date and product validity."""
+    try:
+        base = datetime.strptime(str(issued_date_str)[:10], "%Y-%m-%d").date()
+    except Exception:
+        base = datetime.now(timezone.utc).date()
+    m = re.search(r"(\d+)\s*year", str(validity_str or ""), re.IGNORECASE)
+    years = int(m.group(1)) if m else 1
+    try:
+        exp = base.replace(year=base.year + years)
+    except ValueError:
+        # Handle Feb 29 -> Feb 28 on non-leap target year
+        exp = base.replace(year=base.year + years, day=28)
+    return exp.isoformat()
+
+
 @admin_router.put("/admin/orders/{order_id}/status")
 async def update_order_status(order_id: str, payload: dict, request: Request,
                               admin: dict = Depends(require_roles("order_staff", "staff"))):
@@ -150,15 +184,21 @@ async def update_order_status(order_id: str, payload: dict, request: Request,
     new_status = payload.get("orderStatus")
     stage = payload.get("workflowStage")
     updates = {"updatedAt": now_iso()}
-    if new_status:
-        updates["orderStatus"] = new_status
     if stage:
         updates["workflowStage"] = stage
+        if not new_status and stage in STAGE_TO_ORDER_STATUS:
+            # Avoid downgrading paid order to Payment Pending when resetting to Application Created
+            if not (stage == "Application Created" and order.get("paymentStatus") == "Payment Successful"):
+                new_status = STAGE_TO_ORDER_STATUS[stage]
+        if stage == "Re-upload Document Required":
+            updates["documentStatus"] = "Rejected"
+    if new_status:
+        updates["orderStatus"] = new_status
     await db.orders.update_one({"orderId": order_id}, {"$set": updates})
     await db.order_status_history.insert_one({"id": new_id(), "orderId": order_id,
         "oldStatus": order.get("orderStatus"), "newStatus": new_status or stage,
         "changedBy": admin["email"], "timestamp": now_iso(), "notes": payload.get("notes")})
-    await audit(admin, "order_status_changed", "order", order_id, order.get("orderStatus"), new_status, client_ip(request))
+    await audit(admin, "order_status_changed", "order", order_id, order.get("orderStatus"), new_status or stage, client_ip(request))
     await notify("customer", order["userId"], "order_update", "Order Updated",
                  f"Your order {order_id} status: {new_status or stage}.", "order", order_id)
     return {"ok": True}
@@ -192,11 +232,17 @@ async def issue_dsc(order_id: str, payload: dict, request: Request,
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
+    issued_date = payload.get("issuedDate") or now_iso()[:10]
+    expiry_date = payload.get("expiryDate")
+    if not expiry_date:
+        prod = await db.products.find_one({"id": order.get("productId")}, {"_id": 0})
+        expiry_date = _compute_expiry_date(issued_date, (prod or {}).get("validity", "1 Year"))
+    cert_no = payload.get("certificateNumber") or ""
     dsc = {"id": new_id(), "userId": order["userId"], "simplDscId": order["simplDscId"],
            "orderId": order_id, "productId": order["productId"], "caId": payload.get("caId") or order.get("caId"),
            "dscType": payload.get("dscType") or order["productCategory"],
-           "certificateNumber": payload.get("certificateNumber"),
-           "issuedDate": payload.get("issuedDate"), "expiryDate": payload.get("expiryDate"),
+           "certificateNumber": cert_no,
+           "issuedDate": issued_date, "expiryDate": expiry_date,
            "status": "Active", "renewalStatus": None, "createdAt": now_iso(), "updatedAt": now_iso()}
     await db.dscs.insert_one(dsc)
     await db.orders.update_one({"orderId": order_id}, {"$set": {
@@ -204,7 +250,7 @@ async def issue_dsc(order_id: str, payload: dict, request: Request,
     await db.order_status_history.insert_one({"id": new_id(), "orderId": order_id,
         "oldStatus": order.get("orderStatus"), "newStatus": "DSC Ready", "changedBy": admin["email"],
         "timestamp": now_iso(), "notes": "DSC issued"})
-    await audit(admin, "dsc_issued", "dsc", dsc["id"], None, dsc["certificateNumber"], client_ip(request))
+    await audit(admin, "dsc_issued", "dsc", dsc["id"], None, cert_no or dsc["id"], client_ip(request))
     await notify("customer", order["userId"], "dsc_ready", "DSC Ready",
                  f"Your DSC for order {order_id} has been issued.", "dsc", dsc["id"])
     return {"dsc": clean(dsc)}
@@ -272,7 +318,8 @@ async def verify_document(doc_id: str, payload: dict, request: Request,
     await audit(admin, "document_" + action, "document", doc_id, d.get("verificationStatus"), new_status, client_ip(request))
     if new_status == "Rejected":
         await db.orders.update_one({"orderId": d["orderId"]}, {"$set": {
-            "orderStatus": "Re-upload Required", "documentStatus": "Rejected", "updatedAt": now_iso()}})
+            "orderStatus": "Re-upload Required", "documentStatus": "Rejected",
+            "workflowStage": "Re-upload Document Required", "updatedAt": now_iso()}})
         await notify("customer", d["userId"], "documents_rejected", "Document Rejected",
                      f"Your {d['documentType']} was rejected: {payload.get('reason', 'Please re-upload.')}", "order", d["orderId"])
     else:
@@ -620,7 +667,11 @@ async def process_refund(order_id: str, payload: dict, request: Request, admin: 
               "status": "Refunded", "reason": payload.get("reason"), "processedBy": admin["email"], "createdAt": now_iso()}
     await db.refunds.insert_one(refund)
     await db.orders.update_one({"orderId": order_id}, {"$set": {
-        "orderStatus": "Refunded", "paymentStatus": "Refunded", "updatedAt": now_iso()}})
+        "orderStatus": "Refunded", "paymentStatus": "Refunded",
+        "workflowStage": "Refunded", "updatedAt": now_iso()}})
+    await db.order_status_history.insert_one({"id": new_id(), "orderId": order_id,
+        "oldStatus": order.get("orderStatus"), "newStatus": "Refunded", "changedBy": admin["email"],
+        "timestamp": now_iso(), "notes": payload.get("reason") or "Admin refund"})
     await audit(admin, "payment_refunded", "order", order_id, order.get("paymentStatus"), "Refunded", client_ip(request))
     await notify("customer", order["userId"], "refund", "Refund Processed",
                  f"Refund processed for order {order_id}.", "order", order_id)

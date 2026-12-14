@@ -13,7 +13,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Search, Eye } from "lucide-react";
 
 const ORDER_STATUSES = ["Payment Pending", "Payment Successful", "Documents Pending", "Documents Received", "Under Verification", "Documents Verified", "Documents Rejected", "Re-upload Required", "DSC Processing", "DSC Ready", "Completed", "Cancelled", "Refunded"];
-const STAGES = ["Application Created", "Payment Successful", "Documents Submitted", "Documents Under Verification", "KYC Verification", "CA Submission", "CA Verification", "DSC Processing", "DSC Issued", "Token Dispatched", "Delivered", "Completed"];
+const STAGES = [
+  "Application Created",
+  "Payment Successful",
+  "Documents Submitted",
+  "Re-upload Document Required",
+  "Documents Under Verification",
+  "KYC Verification",
+  "CA Submission",
+  "CA Verification",
+  "DSC Processing",
+  "DSC Issued",
+  "Token Dispatched",
+  "Delivered",
+  "Completed",
+];
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
@@ -71,27 +85,29 @@ export default function AdminOrders() {
 
 function OrderDetail({ orderId, onClose, onReload }) {
   const [d, setD] = useState(null);
-  const [dsc, setDsc] = useState({ dscType: "", certificateNumber: "", issuedDate: "", expiryDate: "", caId: "" });
+  const [issuedDate, setIssuedDate] = useState("");
+  const [caId, setCaId] = useState("");
   const load = useCallback(async () => {
     if (!orderId) { setD(null); return; }
     const { data } = await api.get(`/admin/orders/${orderId}`); setD(data);
-    setDsc((s) => ({ ...s, dscType: data.order.productCategory, caId: data.order.caId || "" }));
+    setCaId(data.order.caId || "");
+    setIssuedDate(data.dsc?.issuedDate ? String(data.dsc.issuedDate).slice(0, 10) : "");
   }, [orderId]);
   useEffect(() => { load(); }, [load]);
   if (!orderId || !d) return null;
   const o = d.order;
 
-  const setStatus = async (orderStatus, workflowStage) => {
-    await api.put(`/admin/orders/${orderId}/status`, { orderStatus, workflowStage });
-    toast.success("Status updated"); load(); onReload();
+  const setWorkflowStage = async (workflowStage) => {
+    await api.put(`/admin/orders/${orderId}/status`, { workflowStage });
+    toast.success("Workflow stage updated"); load(); onReload();
   };
-  const setCA = async (caId) => { await api.put(`/admin/orders/${orderId}/ca`, { caId }); toast.success("CA assigned"); load(); onReload(); };
+  const setCA = async (nextCaId) => { await api.put(`/admin/orders/${orderId}/ca`, { caId: nextCaId }); toast.success("CA assigned"); load(); onReload(); };
   const verifyDoc = async (docId, action, reason) => { await api.put(`/admin/documents/${docId}/verify`, { action, reason }); toast.success("Document " + action); load(); onReload(); };
   const issueDsc = async () => {
-    if (!dsc.issuedDate || !dsc.expiryDate) return toast.error("Set issue & expiry dates");
-    await api.post(`/admin/orders/${orderId}/issue-dsc`, dsc); toast.success("DSC issued"); load(); onReload();
+    if (!issuedDate) return toast.error("Set issue date");
+    await api.post(`/admin/orders/${orderId}/issue-dsc`, { issuedDate, caId: caId || o.caId });
+    toast.success("DSC issued"); load(); onReload();
   };
-  const updateShipping = async (deliveryStatus) => { await api.put(`/admin/orders/${orderId}/shipping`, { deliveryStatus }); toast.success("Shipping updated"); load(); onReload(); };
   const refund = async () => { await api.post(`/admin/orders/${orderId}/refund`, { reason: "Admin refund" }); toast.success("Refunded"); load(); onReload(); };
   const genInvoice = async () => { const { data } = await api.post(`/admin/orders/${orderId}/manual-invoice`); toast.success(`Invoice ${data.invoiceNo} ready`); load(); onReload(); };
 
@@ -141,33 +157,16 @@ function OrderDetail({ orderId, onClose, onReload }) {
           </div>
           <div className="space-y-4">
             <Box title="Update Status">
-              <div className="grid grid-cols-2 gap-2">
-                <Select onValueChange={(v) => setStatus(v)}>
-                  <SelectTrigger data-testid="set-order-status" className="text-xs"><SelectValue placeholder="Order status" /></SelectTrigger>
-                  <SelectContent>{ORDER_STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                </Select>
-                <Select onValueChange={(v) => setStatus(undefined, v)}>
-                  <SelectTrigger data-testid="set-workflow-stage" className="text-xs"><SelectValue placeholder="Workflow stage" /></SelectTrigger>
-                  <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-            </Box>
-            <Box title="Issue DSC">
-              <div className="grid grid-cols-2 gap-2">
-                <FieldS label="DSC Type" v={dsc.dscType} on={(v) => setDsc({ ...dsc, dscType: v })} testId="issue-dsctype" />
-                <FieldS label="Certificate No." v={dsc.certificateNumber} on={(v) => setDsc({ ...dsc, certificateNumber: v })} testId="issue-certno" />
-                <FieldS label="Issue Date" type="date" v={dsc.issuedDate} on={(v) => setDsc({ ...dsc, issuedDate: v })} testId="issue-date" />
-                <FieldS label="Expiry Date" type="date" v={dsc.expiryDate} on={(v) => setDsc({ ...dsc, expiryDate: v })} testId="issue-expiry" />
-              </div>
-              <Button data-testid="issue-dsc-btn" onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
-            </Box>
-            <Box title="Shipping">
-              <Select value={o.shipping?.deliveryStatus || "Not Dispatched"} onValueChange={updateShipping}>
-                <SelectTrigger data-testid="set-shipping"><SelectValue /></SelectTrigger>
-                <SelectContent>{["Not Dispatched", "Processing", "Dispatched", "In Transit", "Out for Delivery", "Delivered", "Delivery Failed", "Returned"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <Select value={o.workflowStage || ""} onValueChange={setWorkflowStage}>
+                <SelectTrigger data-testid="set-workflow-stage" className="text-xs"><SelectValue placeholder="Workflow stage" /></SelectTrigger>
+                <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
             </Box>
-            <Box title="Timeline"><OrderTimeline currentStage={o.workflowStage} /></Box>
+            <Box title="Issue DSC">
+              <FieldS label="Issue Date" type="date" v={issuedDate} on={setIssuedDate} testId="issue-date" />
+              <Button data-testid="issue-dsc-btn" onClick={issueDsc} className="mt-2 w-full bg-gradient-to-r from-purple-700 to-navy-800 text-white rounded-xl">Issue DSC</Button>
+            </Box>
+            <Box title="Timeline"><OrderTimeline currentStage={o.workflowStage} orderStatus={o.orderStatus} paymentStatus={o.paymentStatus} /></Box>
             {o.paymentStatus === "Payment Successful" && <Button data-testid="refund-btn" variant="outline" onClick={refund} className="w-full text-rose-600 rounded-xl">Process Refund</Button>}
           </div>
         </div>

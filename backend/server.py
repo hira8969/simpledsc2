@@ -1,5 +1,6 @@
 """SimplDSC API server."""
 import os
+import re
 import json
 import logging
 import random
@@ -33,6 +34,55 @@ def sanitize_mobile(raw: str) -> str:
     elif len(cleaned) == 11 and cleaned.startswith('0'):
         cleaned = cleaned[1:]
     return cleaned
+
+
+def validate_applicant_payload(applicant: dict, product: dict) -> None:
+    """Validate applicant checkout fields before creating an order."""
+    app_data = applicant or {}
+    name = str(app_data.get("name") or "").strip()
+    mobile = sanitize_mobile(app_data.get("mobile") or "")
+    email = str(app_data.get("email") or "").strip()
+    pan = re.sub(r"[^A-Z0-9]", "", str(app_data.get("pan") or "").upper())
+    aadhaar = re.sub(r"\D", "", str(app_data.get("aadhaar") or ""))
+    dob = str(app_data.get("dob") or "").strip()
+    org = str(app_data.get("organization") or "").strip()
+    address = str(app_data.get("address") or "").strip()
+    city = str(app_data.get("city") or "").strip()
+    state = str(app_data.get("state") or "").strip()
+    pin = re.sub(r"\D", "", str(app_data.get("pin") or ""))
+
+    if len(name) < 2 or not re.match(r"^[A-Za-z][A-Za-z\s.'-]{1,99}$", name):
+        raise HTTPException(400, "Enter a valid applicant full name (min 2 letters, as per PAN).")
+    if not re.match(r"^[6-9]\d{9}$", mobile) or len(set(mobile)) == 1:
+        raise HTTPException(400, "Enter a valid 10-digit Indian mobile number (starts with 6–9).")
+    if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", email):
+        raise HTTPException(400, "Enter a valid email address.")
+    if not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]$", pan):
+        raise HTTPException(400, "Enter a valid 10-character PAN number (e.g. ABCDE1234F).")
+    if not re.match(r"^[2-9]\d{11}$", aadhaar) or len(set(aadhaar)) == 1:
+        raise HTTPException(400, "Enter a valid 12-digit Aadhaar number (starts with 2–9).")
+    try:
+        dob_dt = datetime.strptime(dob, "%Y-%m-%d").date()
+        today = datetime.now(timezone.utc).date()
+        age = today.year - dob_dt.year - ((today.month, today.day) < (dob_dt.month, dob_dt.day))
+        if age < 18 or age > 100:
+            raise HTTPException(400, "Applicant must be between 18 and 100 years old.")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Enter a valid Date of Birth (YYYY-MM-DD).")
+
+    prod_haystack = f"{product.get('name', '')} {product.get('category', '')}".lower()
+    if re.search(r"\b(organization|org|corporate|company|document signer)\b", prod_haystack) and len(org) < 2:
+        raise HTTPException(400, "Organization / Company name is required for this DSC.")
+    if len(address) < 8 or not re.search(r"[A-Za-z0-9]{3,}", address):
+        raise HTTPException(400, "Enter complete registered address (min 8 characters).")
+    if not re.match(r"^[A-Za-z\s.'-]{2,60}$", city):
+        raise HTTPException(400, "Enter a valid city name.")
+    if not re.match(r"^[A-Za-z\s.&'-]{2,60}$", state):
+        raise HTTPException(400, "Enter a valid state name.")
+    if not re.match(r"^[1-9][0-9]{5}$", pin):
+        raise HTTPException(400, "Enter a valid 6-digit Indian PIN code.")
 
 app = FastAPI(title="SimplDSC API")
 api = APIRouter(prefix="/api")
@@ -756,6 +806,8 @@ async def create_order(payload: CreateOrderReq, request: Request, user: Optional
     if not product:
         raise HTTPException(404, "Product not found")
 
+    validate_applicant_payload(payload.applicant, product)
+
     # Seamless resolution of customer from applicant/shipping if token missing or expired
     if not user:
         raw_m = (payload.applicant.get("mobile") or
@@ -1200,22 +1252,44 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
     safe_filename = validate_uploaded_file(content, file.content_type, file.filename)
     import base64
     b64 = base64.b64encode(content).decode()
+    is_reupload = (
+        order.get("orderStatus") in ("Re-upload Required", "Documents Rejected")
+        or order.get("workflowStage") == "Re-upload Document Required"
+        or order.get("documentStatus") == "Rejected"
+    )
+    replace_statuses = ["Pending", "Uploaded", "Rejected", "Re-upload Required"]
+    if is_reupload:
+        replace_statuses.append("Verified")
+
     # replace existing same-type doc
     await db.documents.delete_many({"orderId": order_id, "documentType": documentType,
-                                    "verificationStatus": {"$in": ["Pending", "Uploaded", "Rejected", "Re-upload Required"]}})
+                                    "verificationStatus": {"$in": replace_statuses}})
     doc = {"id": new_id(), "orderId": order_id, "userId": user["id"], "simplDscId": user["simplDscId"],
            "documentType": documentType, "fileName": safe_filename, "contentType": file.content_type,
            "data": b64, "uploadedAt": now_iso(), "verificationStatus": "Uploaded",
            "rejectionReason": None, "verifiedBy": None, "verifiedAt": None}
     await db.documents.insert_one(doc)
-    # update order doc status
+    # update order doc status and restart workflow from the beginning on re-upload
     reqd = order.get("requiredDocuments", [])
     uploaded_types = await db.documents.distinct("documentType", {"orderId": order_id})
     all_up = all(t in uploaded_types for t in reqd) if reqd else True
     new_status = "Documents Received" if all_up else "Documents Pending"
+    next_stage = "Documents Submitted" if order.get("paymentStatus") == "Payment Successful" else "Application Created"
     await db.orders.update_one({"id": order["id"]}, {"$set": {
         "documentStatus": "Uploaded" if all_up else "Pending", "orderStatus": new_status,
-        "workflowStage": "Documents Submitted", "updatedAt": now_iso()}})
+        "workflowStage": next_stage, "updatedAt": now_iso()}})
+    if is_reupload:
+        await db.order_status_history.insert_one({
+            "id": new_id(),
+            "orderId": order_id,
+            "oldStatus": order.get("workflowStage") or order.get("orderStatus"),
+            "newStatus": next_stage,
+            "changedBy": user.get("mobile") or user["id"],
+            "timestamp": now_iso(),
+            "notes": f"Document re-uploaded ({documentType}); workflow restarted",
+        })
+        await notify("staff", "all", "documents_reuploaded", "Documents Re-uploaded",
+                     f"Customer re-uploaded {documentType} for order {order_id}; workflow restarted.", "order", order_id)
     await notify("customer", user["id"], "documents_submitted", "Document Uploaded",
                  f"{documentType} uploaded for order {order_id}.", "order", order_id)
     d = clean(doc); d.pop("data", None)
@@ -1309,6 +1383,8 @@ async def validate_coupon(code: str, productId: str, user: Optional[dict] = Depe
     product = await db.products.find_one({"id": productId}, {"_id": 0})
     if not product:
         raise HTTPException(404, "Product not found")
+
+    validate_applicant_payload(payload.applicant, product)
     user_id = user["id"] if user else "guest"
     pricing = await _price_order(product, code, user_id)
     return pricing

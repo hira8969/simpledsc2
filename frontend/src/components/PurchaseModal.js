@@ -9,6 +9,16 @@ import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
 import {
+  cleanIndianMobile,
+  cleanPan,
+  cleanAadhaar,
+  cleanPin,
+  isValidPin,
+  requiresOrganization,
+  validateApplicantDetails,
+  validateRequiredDocs,
+} from "@/lib/validators";
+import {
   CheckCircle2,
   Upload,
   Tag,
@@ -182,7 +192,82 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
   const [busy, setBusy] = useState(false);
   const [uploaded, setUploaded] = useState({});
   const [docFiles, setDocFiles] = useState({});
+  const [touched, setTouched] = useState({});
+  const [docsAttempted, setDocsAttempted] = useState(false);
+  const [pinStatus, setPinStatus] = useState({ pin: "", state: "idle", district: "", postState: "", message: "" });
   const lastLookedUpMobile = useRef("");
+
+  // Keep shipping synced with validated applicant details
+  useEffect(() => {
+    setShipping((prev) => ({
+      ...prev,
+      name: applicant.name || prev.name || "",
+      mobile: applicant.mobile || prev.mobile || "",
+      address: applicant.address || "",
+      city: applicant.city || "",
+      state: applicant.state || "",
+      pin: applicant.pin || "",
+    }));
+  }, [applicant.name, applicant.mobile, applicant.address, applicant.city, applicant.state, applicant.pin]);
+
+  // Verify 6-digit Indian PIN code against India Post directory (with graceful fallback on network issues)
+  useEffect(() => {
+    const pin = cleanPin(applicant.pin);
+    if (!isValidPin(pin)) {
+      if (pinStatus.pin) {
+        setPinStatus({ pin: "", state: "idle", district: "", postState: "", message: "" });
+      }
+      return;
+    }
+    if (pinStatus.pin === pin && pinStatus.state !== "idle") return;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    setPinStatus({ pin, state: "checking", district: "", postState: "", message: "Verifying PIN code..." });
+
+    fetch(`https://api.postalpincode.in/pincode/${pin}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        clearTimeout(timeoutId);
+        const entry = Array.isArray(data) ? data[0] : null;
+        if (entry?.Status === "Success" && Array.isArray(entry.PostOffice) && entry.PostOffice.length > 0) {
+          const po = entry.PostOffice[0];
+          const district = po.District || po.Block || "";
+          const postState = po.State || "";
+          setPinStatus({
+            pin,
+            state: "verified",
+            district,
+            postState,
+            message: [district, postState].filter(Boolean).join(", "),
+          });
+          setApplicant((prev) => ({
+            ...prev,
+            city: prev.city?.trim() ? prev.city : district,
+            state: prev.state?.trim() ? prev.state : postState,
+          }));
+        } else if (entry?.Status === "Error") {
+          setPinStatus({
+            pin,
+            state: "invalid",
+            district: "",
+            postState: "",
+            message: "PIN code not found in India Post directory",
+          });
+        } else {
+          setPinStatus({ pin, state: "fallback", district: "", postState: "", message: "" });
+        }
+      })
+      .catch(() => {
+        clearTimeout(timeoutId);
+        setPinStatus({ pin, state: "fallback", district: "", postState: "", message: "" });
+      });
+
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [applicant.pin, pinStatus.pin, pinStatus.state]);
 
   // Auto-save applicant details into persistent local storage whenever updated
   useEffect(() => {
@@ -401,6 +486,16 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
 
   const uploadDoc = async (docType, file) => {
     if (!file) return;
+    const allowedExt = /\.(pdf|jpe?g|png)$/i.test(file.name || "");
+    const allowedMime = ["application/pdf", "image/jpeg", "image/jpg", "image/png", ""].includes(file.type || "");
+    if (!allowedExt || !allowedMime) {
+      toast.error(`${docType}: Only PDF, JPG, or PNG files are allowed`);
+      return;
+    }
+    if (file.size <= 0) {
+      toast.error(`${docType} file appears to be empty`);
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) {
       toast.error(`${docType} file must be smaller than 5MB`);
       return;
@@ -422,6 +517,72 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
         console.warn("Background upload notice:", e);
       }
     }
+  };
+
+  const removeDoc = (docType) => {
+    setDocFiles((prev) => {
+      const next = { ...prev };
+      delete next[docType];
+      return next;
+    });
+    setUploaded((prev) => {
+      const next = { ...prev };
+      delete next[docType];
+      return next;
+    });
+  };
+
+  const requiredDocs = (product?.requiredDocuments && product.requiredDocuments.length > 0)
+    ? product.requiredDocuments
+    : ["Applicant PAN Card", "Address Proof (Aadhaar / Passport)", "Passport Size Photograph"];
+
+  const applicantCheck = validateApplicantDetails(applicant, { product, pinStatus });
+  const docsCheck = validateRequiredDocs(requiredDocs, uploaded);
+  const orgRequired = requiresOrganization(product);
+
+  const markAllApplicantTouched = () => {
+    setTouched({
+      name: true,
+      mobile: true,
+      email: true,
+      pan: true,
+      aadhaar: true,
+      dob: true,
+      organization: true,
+      address: true,
+      city: true,
+      state: true,
+      pin: true,
+    });
+  };
+
+  const handleNextFromDetails = () => {
+    markAllApplicantTouched();
+    if (pinStatus.state === "checking" && isValidPin(applicant.pin)) {
+      toast.info("Verifying PIN code, please wait a moment...");
+      return;
+    }
+    const check = validateApplicantDetails(applicant, { product, pinStatus });
+    if (!check.valid) {
+      const firstErr = Object.values(check.errors)[0];
+      toast.error(firstErr || "Please complete all required details correctly before continuing.");
+      setTimeout(() => {
+        const el = document.querySelector('[data-testid="purchase-modal"] [data-invalid="true"]');
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 40);
+      return;
+    }
+    setStep(1);
+  };
+
+  const handleNextFromDocs = () => {
+    setDocsAttempted(true);
+    const check = validateRequiredDocs(requiredDocs, uploaded);
+    if (!check.valid) {
+      toast.error(`Please upload all required documents (${check.missing.length} remaining) before proceeding.`);
+      return;
+    }
+    setStep(2);
   };
 
   // Payment verification that strictly checks real payment status
@@ -496,12 +657,23 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
   const handleUniversalPay = async (methodType = selectedMethod) => {
     if (busy) return;
 
-    const effMobile = applicant.mobile || shipping.mobile || user?.mobile || "";
-    if (!effMobile || effMobile.length !== 10) {
-      toast.error("Please enter a valid 10-digit mobile number in Applicant Details");
+    const appCheck = validateApplicantDetails(applicant, { product, pinStatus });
+    if (!appCheck.valid) {
+      markAllApplicantTouched();
+      toast.error(Object.values(appCheck.errors)[0] || "Please complete all applicant details before payment.");
       setStep(0);
       return;
     }
+
+    const docCheck = validateRequiredDocs(requiredDocs, uploaded);
+    if (!docCheck.valid) {
+      setDocsAttempted(true);
+      toast.error("Please upload all required verification documents before payment.");
+      setStep(1);
+      return;
+    }
+
+    const effMobile = cleanIndianMobile(applicant.mobile || shipping.mobile || user?.mobile || "");
 
     setBusy(true);
     setPaymentState("processing");
@@ -641,6 +813,10 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
 
   // QR Code Generation & Auto-Polling
   const initQrPayment = async () => {
+    const appCheck = validateApplicantDetails(applicant, { product, pinStatus });
+    const docCheck = validateRequiredDocs(requiredDocs, uploaded);
+    if (!appCheck.valid || !docCheck.valid) return;
+
     setQrLoading(true);
     let ord = order;
     if (!ord || !ord.orderId) {
@@ -739,6 +915,9 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
       setCoupon("");
       setUploaded({});
       setDocFiles({});
+      setTouched({});
+      setDocsAttempted(false);
+      setPinStatus({ pin: "", state: "idle", district: "", postState: "", message: "" });
       setBusy(false);
       setSelectedMethod("gpay");
       setPaymentState("idle");
@@ -811,32 +990,182 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
           {/* ================= STEP 0: APPLICANT DETAILS ================= */}
           {step === 0 && (
             <div className="space-y-4 pt-1">
-              <div className="rounded-xl bg-purple-50/50 border border-purple-100 p-3 text-xs text-purple-900 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-purple-700 shrink-0" />
-                <span>Enter applicant details exactly as they appear on your PAN and Aadhaar identity cards.</span>
+              <div className="rounded-xl bg-purple-50/50 border border-purple-100 p-3 text-xs text-purple-900 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-purple-700 shrink-0" />
+                  <span>Enter applicant details exactly as they appear on your PAN and Aadhaar identity cards.</span>
+                </div>
+                <span
+                  data-testid="applicant-progress"
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    applicantCheck.valid
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {applicantCheck.valid ? "All Verified" : `${Object.keys(applicantCheck.errors).length} Pending`}
+                </span>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Applicant Full Name" v={applicant.name} on={(v) => setApplicant({ ...applicant, name: v })} testId="applicant-name" placeholder="Full name as per PAN" />
-                <Field label="Mobile Number" v={applicant.mobile} on={(v) => {
-                  const cleaned = v.replace(/\D/g, "").slice(-10);
-                  setApplicant({ ...applicant, mobile: cleaned });
-                }} testId="applicant-mobile" placeholder="10-digit mobile number" />
-                <Field label="Email Address" v={applicant.email} on={(v) => setApplicant({ ...applicant, email: v })} testId="applicant-email" placeholder="name@example.com" full />
-                <Field label="PAN Card Number" v={applicant.pan} on={(v) => setApplicant({ ...applicant, pan: v.toUpperCase() })} testId="applicant-pan" placeholder="e.g. ABCDE1234F" />
-                <Field label="Aadhaar / ID Number" v={applicant.aadhaar} on={(v) => setApplicant({ ...applicant, aadhaar: v })} testId="applicant-aadhaar" placeholder="e.g. 1234 5678 9012" />
-                <Field label="Date of Birth" type="date" v={applicant.dob} on={(v) => setApplicant({ ...applicant, dob: v })} testId="applicant-dob" />
-                <Field label="Organization (if applicable)" v={applicant.organization} on={(v) => setApplicant({ ...applicant, organization: v })} testId="applicant-org" placeholder="Company / Entity name" />
-                <Field label="Registered Address" v={applicant.address} on={(v) => setApplicant({ ...applicant, address: v })} testId="applicant-address" placeholder="Flat, building, street" full />
-                <Field label="City" v={applicant.city} on={(v) => setApplicant({ ...applicant, city: v })} testId="applicant-city" placeholder="City" />
-                <Field label="State" v={applicant.state} on={(v) => setApplicant({ ...applicant, state: v })} testId="applicant-state" placeholder="State" />
-                <Field label="PIN Code" v={applicant.pin} on={(v) => setApplicant({ ...applicant, pin: v })} testId="applicant-pin" placeholder="e.g. 110001" />
+                <Field
+                  label="Applicant Full Name"
+                  required
+                  v={applicant.name}
+                  on={(v) => setApplicant({ ...applicant, name: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+                  error={touched.name ? applicantCheck.errors.name : ""}
+                  valid={!applicantCheck.errors.name && Boolean(applicant.name?.trim())}
+                  testId="applicant-name"
+                  placeholder="Full name as per PAN"
+                />
+                <Field
+                  label="Mobile Number"
+                  required
+                  inputMode="numeric"
+                  maxLength={10}
+                  v={applicant.mobile}
+                  on={(v) => setApplicant({ ...applicant, mobile: cleanIndianMobile(v) })}
+                  onBlur={() => setTouched((t) => ({ ...t, mobile: true }))}
+                  error={touched.mobile ? applicantCheck.errors.mobile : ""}
+                  valid={!applicantCheck.errors.mobile && Boolean(applicant.mobile)}
+                  testId="applicant-mobile"
+                  placeholder="10-digit mobile number"
+                />
+                <Field
+                  label="Email Address"
+                  required
+                  type="email"
+                  v={applicant.email}
+                  on={(v) => setApplicant({ ...applicant, email: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+                  error={touched.email ? applicantCheck.errors.email : ""}
+                  valid={!applicantCheck.errors.email && Boolean(applicant.email?.trim())}
+                  testId="applicant-email"
+                  placeholder="name@example.com"
+                  full
+                />
+                <Field
+                  label="PAN Card Number"
+                  required
+                  maxLength={10}
+                  v={applicant.pan}
+                  on={(v) => setApplicant({ ...applicant, pan: cleanPan(v) })}
+                  onBlur={() => setTouched((t) => ({ ...t, pan: true }))}
+                  error={touched.pan ? applicantCheck.errors.pan : ""}
+                  valid={!applicantCheck.errors.pan && Boolean(applicant.pan)}
+                  testId="applicant-pan"
+                  placeholder="e.g. ABCDE1234F"
+                />
+                <Field
+                  label="Aadhaar / ID Number"
+                  required
+                  inputMode="numeric"
+                  maxLength={12}
+                  v={applicant.aadhaar}
+                  on={(v) => setApplicant({ ...applicant, aadhaar: cleanAadhaar(v) })}
+                  onBlur={() => setTouched((t) => ({ ...t, aadhaar: true }))}
+                  error={touched.aadhaar ? applicantCheck.errors.aadhaar : ""}
+                  valid={!applicantCheck.errors.aadhaar && Boolean(applicant.aadhaar)}
+                  testId="applicant-aadhaar"
+                  placeholder="12-digit Aadhaar number"
+                />
+                <Field
+                  label="Date of Birth"
+                  required
+                  type="date"
+                  v={applicant.dob}
+                  on={(v) => setApplicant({ ...applicant, dob: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, dob: true }))}
+                  error={touched.dob ? applicantCheck.errors.dob : ""}
+                  valid={!applicantCheck.errors.dob && Boolean(applicant.dob)}
+                  testId="applicant-dob"
+                />
+                <Field
+                  label={orgRequired ? "Organization Name" : "Organization (if applicable)"}
+                  required={orgRequired}
+                  v={applicant.organization}
+                  on={(v) => setApplicant({ ...applicant, organization: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, organization: true }))}
+                  error={touched.organization ? applicantCheck.errors.organization : ""}
+                  valid={orgRequired ? (!applicantCheck.errors.organization && Boolean(applicant.organization?.trim())) : false}
+                  testId="applicant-org"
+                  placeholder="Company / Entity name"
+                />
+                <Field
+                  label="Registered Address"
+                  required
+                  v={applicant.address}
+                  on={(v) => setApplicant({ ...applicant, address: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, address: true }))}
+                  error={touched.address ? applicantCheck.errors.address : ""}
+                  valid={!applicantCheck.errors.address && Boolean(applicant.address?.trim())}
+                  testId="applicant-address"
+                  placeholder="Flat, building, street, locality"
+                  full
+                />
+                <Field
+                  label="City"
+                  required
+                  v={applicant.city}
+                  on={(v) => setApplicant({ ...applicant, city: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, city: true }))}
+                  error={touched.city ? applicantCheck.errors.city : ""}
+                  valid={!applicantCheck.errors.city && Boolean(applicant.city?.trim())}
+                  testId="applicant-city"
+                  placeholder="City"
+                />
+                <Field
+                  label="State"
+                  required
+                  v={applicant.state}
+                  on={(v) => setApplicant({ ...applicant, state: v })}
+                  onBlur={() => setTouched((t) => ({ ...t, state: true }))}
+                  error={touched.state ? applicantCheck.errors.state : ""}
+                  valid={!applicantCheck.errors.state && Boolean(applicant.state?.trim())}
+                  testId="applicant-state"
+                  placeholder="State"
+                />
+                <Field
+                  label="PIN Code"
+                  required
+                  inputMode="numeric"
+                  maxLength={6}
+                  v={applicant.pin}
+                  on={(v) => setApplicant({ ...applicant, pin: cleanPin(v) })}
+                  onBlur={() => setTouched((t) => ({ ...t, pin: true }))}
+                  error={touched.pin ? applicantCheck.errors.pin : ""}
+                  valid={!applicantCheck.errors.pin && Boolean(applicant.pin) && pinStatus.state !== "checking"}
+                  hint={
+                    pinStatus.state === "checking"
+                      ? "Verifying PIN code..."
+                      : pinStatus.state === "verified" && pinStatus.message
+                      ? `Verified: ${pinStatus.message}`
+                      : ""
+                  }
+                  testId="applicant-pin"
+                  placeholder="6-digit PIN (e.g. 110001)"
+                />
               </div>
+              {!applicantCheck.valid && Object.keys(touched).length > 0 && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                  <span>Please fill and verify all highlighted fields to continue to Documents.</span>
+                </div>
+              )}
               <Button
                 data-testid="purchase-next-details"
-                onClick={() => setStep(1)}
-                className="w-full bg-gradient-to-r from-purple-700 to-navy-800 hover:from-purple-800 hover:to-navy-900 text-white rounded-xl py-6 font-semibold shadow-md hover:shadow-lg transition-all"
+                onClick={handleNextFromDetails}
+                className={`w-full rounded-xl py-6 font-semibold shadow-md transition-all ${
+                  applicantCheck.valid && pinStatus.state !== "checking"
+                    ? "bg-gradient-to-r from-purple-700 to-navy-800 hover:from-purple-800 hover:to-navy-900 text-white hover:shadow-lg"
+                    : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                }`}
               >
-                Continue to Documents <ArrowRight className="h-4 w-4 ml-1" />
+                {applicantCheck.valid ? (
+                  <>Continue to Documents <ArrowRight className="h-4 w-4 ml-1" /></>
+                ) : (
+                  <>Complete All Required Details ({Object.keys(applicantCheck.errors).length} remaining)</>
+                )}
               </Button>
             </div>
           )}
@@ -844,34 +1173,72 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
           {/* ================= STEP 1: DOCUMENTS ================= */}
           {step === 1 && (
             <div className="space-y-4 pt-1">
-              <p className="text-xs sm:text-sm text-slate-600">
-                Upload required verification documents (PDF, JPG, PNG · max 5MB each). You can also upload them later from your Dashboard.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs sm:text-sm text-slate-600">
+                  Upload all required verification documents (PDF, JPG, PNG · max 5MB each) before proceeding to payment.
+                </p>
+                <span
+                  data-testid="docs-progress"
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    docsCheck.valid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {requiredDocs.length - docsCheck.missing.length}/{requiredDocs.length} uploaded
+                </span>
+              </div>
               <div className="space-y-2.5">
-                {(product.requiredDocuments && product.requiredDocuments.length > 0 ? product.requiredDocuments : ["Applicant PAN Card", "Address Proof (Aadhaar / Passport)", "Passport Size Photograph"]).map((d) => (
-                  <div key={d} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 p-3 bg-slate-50/40 hover:bg-slate-50 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-navy-900">
-                      <Upload className="h-4 w-4 shrink-0 text-purple-600" />
-                      <span className="truncate">{d}</span>
+                {requiredDocs.map((d) => {
+                  const isMissing = docsAttempted && !uploaded[d];
+                  return (
+                    <div
+                      key={d}
+                      data-invalid={isMissing ? "true" : "false"}
+                      className={`flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
+                        isMissing
+                          ? "border-rose-300 bg-rose-50/60"
+                          : uploaded[d]
+                          ? "border-emerald-200 bg-emerald-50/30"
+                          : "border-slate-200/80 bg-slate-50/40 hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-navy-900">
+                          <Upload className={`h-4 w-4 shrink-0 ${isMissing ? "text-rose-600" : "text-purple-600"}`} />
+                          <span className="truncate">{d}</span>
+                          <span className="text-rose-500 text-xs">*</span>
+                        </div>
+                        {isMissing && (
+                          <p className="text-[11px] text-rose-600 font-medium mt-0.5 pl-6">Required — please attach this file</p>
+                        )}
+                      </div>
+                      {uploaded[d] ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-emerald-700 font-semibold flex items-center gap-1.5 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> {uploaded[d].slice(0, 18)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeDoc(d)}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="cursor-pointer text-xs font-semibold text-purple-700 rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-3 py-1.5 shadow-sm transition-all">
+                          Attach File
+                          <input
+                            data-testid={`upload-${d.toLowerCase().replace(/\s+/g, "-")}`}
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            className="hidden"
+                            onChange={(e) => e.target.files[0] && uploadDoc(d, e.target.files[0])}
+                          />
+                        </label>
+                      )}
                     </div>
-                    {uploaded[d] ? (
-                      <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1.5 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" /> {uploaded[d].slice(0, 18)}
-                      </span>
-                    ) : (
-                      <label className="cursor-pointer text-xs font-semibold text-purple-700 rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-3 py-1.5 shadow-sm transition-all">
-                        Attach File
-                        <input
-                          data-testid={`upload-${d.toLowerCase().replace(/\s+/g, "-")}`}
-                          type="file"
-                          accept=".pdf,.jpg,.jpeg,.png"
-                          className="hidden"
-                          onChange={(e) => e.target.files[0] && uploadDoc(d, e.target.files[0])}
-                        />
-                      </label>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" onClick={() => setStep(0)} className="flex-1 rounded-xl py-5 font-medium">
@@ -879,10 +1246,18 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
                 </Button>
                 <Button
                   data-testid="purchase-next-docs"
-                  onClick={() => setStep(2)}
-                  className="flex-1 bg-gradient-to-r from-purple-700 to-navy-800 hover:from-purple-800 hover:to-navy-900 text-white rounded-xl py-5 font-semibold shadow-md"
+                  onClick={handleNextFromDocs}
+                  className={`flex-1 rounded-xl py-5 font-semibold shadow-md transition-all ${
+                    docsCheck.valid
+                      ? "bg-gradient-to-r from-purple-700 to-navy-800 hover:from-purple-800 hover:to-navy-900 text-white"
+                      : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                  }`}
                 >
-                  Proceed to Payment <ArrowRight className="h-4 w-4 ml-1" />
+                  {docsCheck.valid ? (
+                    <>Proceed to Payment <ArrowRight className="h-4 w-4 ml-1" /></>
+                  ) : (
+                    <>Upload All Documents ({requiredDocs.length - docsCheck.missing.length}/{requiredDocs.length})</>
+                  )}
                 </Button>
               </div>
             </div>
@@ -1625,17 +2000,38 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
   );
 }
 
-const Field = ({ label, v, on, type = "text", testId, full, placeholder }) => (
-  <div className={full ? "sm:col-span-2" : ""}>
-    <Label className="text-xs font-medium text-slate-700">{label}</Label>
+const Field = ({ label, v, on, onBlur, error, valid, required, hint, type = "text", testId, full, placeholder, maxLength, inputMode }) => (
+  <div className={full ? "sm:col-span-2" : ""} data-invalid={error ? "true" : "false"}>
+    <div className="flex items-center justify-between gap-1">
+      <Label className="text-xs font-medium text-slate-700">
+        {label}
+        {required && <span className="text-rose-500 ml-0.5">*</span>}
+      </Label>
+      {valid && !error && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
+    </div>
     <Input
       data-testid={testId}
       type={type}
-      value={v}
+      value={v || ""}
       onChange={(e) => on(e.target.value)}
+      onBlur={onBlur}
       placeholder={placeholder}
-      className="mt-1 h-9 rounded-lg border-slate-200 text-xs"
+      maxLength={maxLength}
+      inputMode={inputMode}
+      aria-invalid={Boolean(error)}
+      className={`mt-1 h-9 rounded-lg text-xs ${
+        error
+          ? "border-rose-400 bg-rose-50/30 focus-visible:ring-rose-400"
+          : valid
+          ? "border-emerald-300 focus-visible:ring-emerald-400"
+          : "border-slate-200"
+      }`}
     />
+    {error ? (
+      <p className="mt-1 text-[11px] font-medium text-rose-600">{error}</p>
+    ) : hint ? (
+      <p className="mt-1 text-[11px] font-medium text-emerald-700">{hint}</p>
+    ) : null}
   </div>
 );
 
