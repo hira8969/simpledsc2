@@ -427,7 +427,6 @@ function PendingCheckoutBanner({ draft, onResume, onDiscard }) {
 
 function OrderDetailDialog({ order, onOpenChange, onReload }) {
   const [detail, setDetail] = useState(null);
-  const [refundBusy, setRefundBusy] = useState(false);
   useEffect(() => {
     if (order) api.get(`/customer/orders/${order.orderId}`).then((r) => setDetail(r.data));
     else setDetail(null);
@@ -438,24 +437,6 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
     try { await api.post(`/customer/orders/${order.orderId}/documents`, fd); toast.success(`${docType} uploaded`);
       const r = await api.get(`/customer/orders/${order.orderId}`); setDetail(r.data); onReload(); }
     catch (e) { toast.error(e.response?.data?.detail || "Upload failed"); }
-  };
-
-  const requestRefund = async () => {
-    if (!order?.orderId || refundBusy) return;
-    const reason = window.prompt("Reason for refund request (optional):", "Customer requested refund");
-    if (reason === null) return;
-    setRefundBusy(true);
-    try {
-      await api.post(`/customer/orders/${order.orderId}/refund-request`, { reason });
-      toast.success("Refund request submitted. Our team will process it shortly.");
-      const r = await api.get(`/customer/orders/${order.orderId}`);
-      setDetail(r.data);
-      onReload();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Could not submit refund request");
-    } finally {
-      setRefundBusy(false);
-    }
   };
 
   if (!order) return null;
@@ -476,10 +457,6 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
     ["Delivered", "Completed", "Refunded"].includes(o.workflowStage) ||
     ["Completed", "Refunded"].includes(o.orderStatus) ||
     o.paymentStatus === "Refunded";
-  const canRequestRefund =
-    !isDeliveredOrCompleted &&
-    o.paymentStatus === "Payment Successful" &&
-    !["Refunded", "Completed", "Cancelled"].includes(o.orderStatus);
 
   return (
     <Dialog open={!!order} onOpenChange={onOpenChange}>
@@ -502,7 +479,6 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
           <div>
             <div className="flex flex-wrap gap-2 mb-4">
               <StatusBadge status={o.paymentStatus} /><StatusBadge status={o.orderStatus} />
-              {o.refundRequested && o.orderStatus !== "Refunded" && <StatusBadge status="Refund Requested" />}
             </div>
             <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
               <KV k="Product" v={o.productName} />
@@ -556,26 +532,6 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
                 ))}
               </div>
             </div>
-            {canRequestRefund && (
-              <div className="mt-4 pt-3 border-t border-slate-100">
-                {o.refundRequested ? (
-                  <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-center">
-                    Refund Requested — our team is reviewing your request.
-                  </p>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="client-refund-btn"
-                    disabled={refundBusy}
-                    onClick={requestRefund}
-                    className="w-full rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold"
-                  >
-                    {refundBusy ? "Submitting..." : "Request Refund"}
-                  </Button>
-                )}
-              </div>
-            )}
           </div>
           <div>
             <h4 className="font-semibold text-navy-900 mb-3 text-sm">Order Timeline</h4>

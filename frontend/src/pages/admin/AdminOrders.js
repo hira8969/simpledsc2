@@ -84,6 +84,7 @@ export default function AdminOrders() {
 
 function OrderDetail({ orderId, onClose, onReload }) {
   const [d, setD] = useState(null);
+  const [refundBusy, setRefundBusy] = useState(false);
   const load = useCallback(async () => {
     if (!orderId) { setD(null); return; }
     const { data } = await api.get(`/admin/orders/${orderId}`); setD(data);
@@ -113,11 +114,15 @@ function OrderDetail({ orderId, onClose, onReload }) {
     }
   };
   const refund = async () => {
-    if (isLockedAfterDelivery) return toast.error(isRefunded ? "Order is already Refunded." : "Order is already Delivered.");
+    if (isRefunded) return toast.error("Order is already Refunded.");
+    if (refundBusy) return;
+    setRefundBusy(true);
     try {
       await api.post(`/admin/orders/${orderId}/refund`, { reason: "Admin refund" }); toast.success("Refunded"); load(); onReload();
     } catch (e) {
       toast.error(e.response?.data?.detail || "Could not process refund");
+    } finally {
+      setRefundBusy(false);
     }
   };
   const genInvoice = async () => { const { data } = await api.post(`/admin/orders/${orderId}/manual-invoice`); toast.success(`Invoice ${data.invoiceNo} ready`); load(); onReload(); };
@@ -181,7 +186,11 @@ function OrderDetail({ orderId, onClose, onReload }) {
                 <p className="mt-0.5 text-amber-800">{o.refundRequestReason || "Customer requested a refund."}</p>
               </div>
             )}
-            {!isLockedAfterDelivery && o.paymentStatus === "Payment Successful" && <Button data-testid="refund-btn" variant="outline" onClick={refund} className="w-full text-rose-600 rounded-xl">Process Refund</Button>}
+            {!isRefunded && (
+              <Button data-testid="refund-btn" variant="outline" disabled={refundBusy} onClick={refund} className="w-full text-rose-600 rounded-xl">
+                {refundBusy ? "Processing Refund..." : "Process Refund"}
+              </Button>
+            )}
           </div>
         </div>
       </DialogContent>

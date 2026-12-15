@@ -175,6 +175,16 @@ def _compute_expiry_date(issued_date_str: str, validity_str: str) -> str:
     return exp.isoformat()
 
 
+def _ensure_order_not_refunded(order: dict):
+    """Block duplicate refunds once an order has already been Refunded."""
+    if order and (
+        order.get("orderStatus") == "Refunded"
+        or order.get("paymentStatus") == "Refunded"
+        or order.get("workflowStage") == "Refunded"
+    ):
+        raise HTTPException(400, "Order is already Refunded and cannot be updated again.")
+
+
 def _ensure_order_not_delivered(order: dict):
     """Block further admin mutations once an order has been Delivered, Completed, or Refunded."""
     if order and (
@@ -676,20 +686,21 @@ async def process_renewal(rid: str, payload: dict, request: Request, admin: dict
 
 # ---------- REFUNDS ----------
 @admin_router.post("/admin/orders/{order_id}/refund")
-async def process_refund(order_id: str, payload: dict, request: Request, admin: dict = Depends(require_roles("staff"))):
+async def process_refund(order_id: str, request: Request, payload: Optional[dict] = None, admin: dict = Depends(require_roles("staff"))):
     order = await db.orders.find_one({"orderId": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
-    _ensure_order_not_delivered(order)
-    refund = {"id": new_id(), "orderId": order_id, "userId": order["userId"], "amount": order["totalAmount"],
-              "status": "Refunded", "reason": payload.get("reason"), "processedBy": admin["email"], "createdAt": now_iso()}
+    _ensure_order_not_refunded(order)
+    reason = (payload or {}).get("reason")
+    refund = {"id": new_id(), "orderId": order_id, "userId": order["userId"], "amount": order.get("totalAmount", 0),
+              "status": "Refunded", "reason": reason, "processedBy": admin["email"], "createdAt": now_iso()}
     await db.refunds.insert_one(refund)
     await db.orders.update_one({"orderId": order_id}, {"$set": {
         "orderStatus": "Refunded", "paymentStatus": "Refunded",
         "workflowStage": "Refunded", "updatedAt": now_iso()}})
     await db.order_status_history.insert_one({"id": new_id(), "orderId": order_id,
         "oldStatus": order.get("orderStatus"), "newStatus": "Refunded", "changedBy": admin["email"],
-        "timestamp": now_iso(), "notes": payload.get("reason") or "Admin refund"})
+        "timestamp": now_iso(), "notes": reason or "Admin refund"})
     await audit(admin, "payment_refunded", "order", order_id, order.get("paymentStatus"), "Refunded", client_ip(request))
     await notify("customer", order["userId"], "refund", "Refund Processed",
                  f"Refund processed for order {order_id}.", "order", order_id)

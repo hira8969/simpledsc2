@@ -1018,7 +1018,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
         }}
       >
         <DialogContent
-          className={`overflow-y-auto rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-2xl transition-all ${
+          className={`w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] overflow-y-auto overflow-x-hidden rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-2xl transition-all ${
             step === 2 ? "sm:max-w-4xl max-h-[92vh]" : "sm:max-w-xl max-h-[90vh]"
           }`}
           data-testid="purchase-modal"
@@ -1368,7 +1368,7 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
 
           {/* ================= STEP 2: UNIVERSAL PAYMENT CHECKOUT ================= */}
           {step === 2 && (
-            <div className="space-y-4 pt-1">
+            <div className="space-y-4 pt-1 min-w-0">
               {/* Failure / Retry Banner */}
               {paymentState === "failed" && (
                 <div className="rounded-xl border border-red-200 bg-red-50/90 p-3.5 text-xs text-red-800 flex items-start gap-2.5">
@@ -1407,9 +1407,9 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
               )}
 
               {/* 2-Column Responsive Layout */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 min-w-0">
                 {/* Left Column (7 cols): Payment Method Selection */}
-                <div className="md:col-span-7 space-y-4">
+                <div className="md:col-span-7 min-w-0 space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-bold text-navy-950 uppercase tracking-wider">Select Payment Method</h3>
@@ -1913,59 +1913,74 @@ export function PurchaseModal({ open, onOpenChange, product, onComplete }) {
                 </div>
 
                 {/* Right Column (5 cols): Amazon / Flipkart Inspired Order Summary */}
-                <div className="md:col-span-5 flex flex-col justify-between space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-                  <div className="space-y-3.5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="md:col-span-5 min-w-0 flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-sm overflow-hidden">
+                  <div className="space-y-4 min-w-0">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                       <h4 className="text-xs font-bold text-navy-950 uppercase tracking-wider">Order Summary</h4>
-                      <span className="text-[10px] font-medium text-slate-400">1 Item</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">1 Item</span>
                     </div>
 
                     {/* Product Card Thumbnail */}
-                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                      <ProductImage
-                        product={product}
-                        variant="card"
-                        className="h-16 w-16 shrink-0 rounded-lg object-contain bg-white border border-slate-100"
-                        alt={product.name}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-navy-900 line-clamp-2 leading-tight">{product.name}</p>
-                        <p className="text-[11px] text-purple-700 font-semibold mt-0.5">{product.category}</p>
-                        <p className="text-[10px] text-slate-400">Validity: {product.validity}</p>
+                    <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-3 border border-slate-200/70 min-w-0">
+                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white border border-slate-200/80 p-1 shadow-xs flex items-center justify-center">
+                        <ProductImage
+                          product={product}
+                          variant="custom"
+                          aspectRatio="1 / 1"
+                          className="h-full w-full"
+                          alt={product.name}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {product.name && (
+                          <p className="text-sm font-bold text-navy-950 break-words leading-snug">{product.name}</p>
+                        )}
+                        {product.category && product.category !== product.name && (
+                          <p className="text-[11px] text-purple-700 font-semibold break-words">{product.category}</p>
+                        )}
+                        {product.validity && (
+                          <p className="text-[11px] text-slate-500">Validity: {product.validity}</p>
+                        )}
                       </div>
                     </div>
 
                     {/* Coupon Input */}
-                    <div className="space-y-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <div className="relative flex-1">
-                          <Tag className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Tag className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
                           <Input
                             data-testid="coupon-input"
                             value={coupon}
                             onChange={(e) => setCoupon(e.target.value.toUpperCase())}
-                            placeholder="Coupon code (try WELCOME10)"
-                            className="h-9 pl-8 text-xs font-mono uppercase"
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                applyCoupon();
+                              }
+                            }}
+                            placeholder="Coupon code (WELCOME10)"
+                            className="h-9 pl-8 text-xs font-mono uppercase rounded-xl placeholder:font-sans placeholder:normal-case placeholder:text-slate-400"
                           />
                         </div>
                         <Button
                           data-testid="apply-coupon-btn"
                           variant="outline"
                           onClick={applyCoupon}
-                          className="h-9 shrink-0 text-xs font-semibold px-3 border-purple-200 text-purple-700 hover:bg-purple-50"
+                          className="h-9 shrink-0 rounded-xl text-xs font-semibold px-3.5 border-purple-200 text-purple-700 hover:bg-purple-50"
                         >
                           Apply
                         </Button>
                       </div>
                       {totalNow.discount > 0 && (
                         <p className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
-                          <CheckCircle2 className="h-3 w-3" /> Coupon applied — saved ₹{totalNow.discount}!
+                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Coupon applied — saved ₹{totalNow.discount}!
                         </p>
                       )}
                     </div>
 
                     {/* Price Breakdown */}
-                    <div className="space-y-1.5 text-xs">
+                    <div className="space-y-2 rounded-xl bg-slate-50/60 p-3 border border-slate-100 text-xs">
                       <Row l="Professional Fee" v={`₹${totalNow.professionalFee ?? Math.round(product.price / 1.18)}`} />
                       <Row l="GST (18% Input Credit)" v={`₹${totalNow.gst}`} />
                       {totalNow.discount > 0 && <Row l="Discount Coupon" v={`- ₹${totalNow.discount}`} green />}

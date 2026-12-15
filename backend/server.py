@@ -1333,37 +1333,7 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
 
 @api.post("/customer/orders/{order_id}/refund-request")
 async def customer_request_refund(order_id: str, payload: Optional[dict] = None, user: dict = Depends(get_current_customer)):
-    order = await db.orders.find_one({"orderId": order_id, "userId": user["id"]})
-    if not order:
-        raise HTTPException(404, "Order not found")
-    if order.get("paymentStatus") != "Payment Successful":
-        raise HTTPException(400, "Refund can only be requested for paid orders.")
-    if order.get("orderStatus") in ("Refunded", "Completed", "Cancelled"):
-        raise HTTPException(400, f"Refund cannot be requested for {order.get('orderStatus')} orders.")
-    if order.get("refundRequested"):
-        return {"ok": True, "alreadyRequested": True, "order": clean(order)}
-
-    reason = str((payload or {}).get("reason") or "Customer requested refund").strip()[:300]
-    now = now_iso()
-    await db.orders.update_one({"id": order["id"]}, {"$set": {
-        "refundRequested": True,
-        "refundRequestReason": reason,
-        "refundRequestedAt": now,
-        "updatedAt": now,
-    }})
-    await db.order_status_history.insert_one({
-        "id": new_id(),
-        "orderId": order_id,
-        "oldStatus": order.get("orderStatus"),
-        "newStatus": "Refund Requested",
-        "changedBy": user.get("mobile") or user["id"],
-        "timestamp": now,
-        "notes": reason,
-    })
-    await notify("staff", "all", "refund_requested", "Refund Requested",
-                 f"Customer {user.get('name')} requested refund for order {order_id}: {reason}", "order", order_id)
-    updated = clean(await db.orders.find_one({"id": order["id"]}))
-    return {"ok": True, "order": updated}
+    raise HTTPException(403, "Refund requests from the client portal are disabled. Please contact support.")
 
 
 # ================= DSCs / RENEWAL =================
