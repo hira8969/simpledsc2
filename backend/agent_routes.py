@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from pydantic import BaseModel, EmailStr
 
 from core import (db, new_id, now_iso, clean, gen_order_id, gen_invoice_no,
-                  gen_simpldsc_id, gen_agent_code, notify, audit)
+                  gen_simpldsc_id, gen_agent_code, notify, audit,
+                  document_expiry_dt, fetch_active_documents)
 from security import (hash_password, verify_password, make_token,
                       get_current_agent, client_ip, validate_uploaded_file)
 
@@ -346,10 +347,11 @@ async def agent_get_clients(
 
     # Gather all doc counts for these orders
     order_ids = [o["orderId"] for o in raw_orders]
-    doc_records = await db.documents.find(
+    doc_records = await fetch_active_documents(
         {"orderId": {"$in": order_ids}},
-        {"_id": 0, "orderId": 1, "documentType": 1, "verificationStatus": 1}
-    ).to_list(2000)
+        {"_id": 0, "id": 1, "orderId": 1, "documentType": 1, "verificationStatus": 1, "uploadedAt": 1, "expiresAt": 1},
+        limit=2000,
+    )
 
     docs_by_order = {}
     for d in doc_records:
@@ -583,6 +585,7 @@ async def agent_upload_client_doc(
         "contentType": file.content_type,
         "data": b64,
         "uploadedAt": now_iso(),
+        "expiresAt": document_expiry_dt(),
         "uploadedBy": f"Agent {agent['name']} ({agent['agentCode']})",
         "verificationStatus": "Uploaded",
         "rejectionReason": None,
@@ -618,7 +621,7 @@ async def agent_get_order_details(order_id: str, agent: dict = Depends(get_curre
     if not order:
         raise HTTPException(404, "Order not found")
 
-    docs = await db.documents.find({"orderId": order_id}, {"_id": 0, "data": 0}).to_list(100)
+    docs = await fetch_active_documents({"orderId": order_id}, {"_id": 0, "data": 0}, limit=100)
     history = await db.order_status_history.find({"orderId": order_id}, {"_id": 0}).sort("timestamp", -1).to_list(100)
     progress = compute_workflow_progress(order, len(docs))
 

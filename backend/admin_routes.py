@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from fastapi.responses import Response
 from pydantic import BaseModel, EmailStr
 
-from core import db, new_id, now_iso, clean, audit, notify, gen_invoice_no
+from core import (db, new_id, now_iso, clean, audit, notify, gen_invoice_no,
+                  is_document_expired, cleanup_expired_documents, fetch_active_documents)
 from security import (hash_password, verify_password, make_token,
                       get_current_admin, require_roles, client_ip)
 from image_service import process_and_save_product_image
@@ -136,7 +137,7 @@ async def admin_order_detail(order_id: str, admin: dict = Depends(get_current_ad
         raise HTTPException(404, "Order not found")
     user = await db.users.find_one({"id": order["userId"]}, {"_id": 0})
     history = await db.order_status_history.find({"orderId": order_id}, {"_id": 0}).sort("timestamp", 1).to_list(200)
-    docs = await db.documents.find({"orderId": order_id}, {"_id": 0, "data": 0}).to_list(100)
+    docs = await fetch_active_documents({"orderId": order_id}, {"_id": 0, "data": 0}, limit=100)
     dsc = await db.dscs.find_one({"orderId": order_id}, {"_id": 0})
     cas = await db.partner_cas.find({"active": True}, {"_id": 0}).to_list(100)
     return {"order": order, "customer": user, "history": history, "documents": docs, "dsc": dsc, "cas": cas}
@@ -306,10 +307,11 @@ async def manual_invoice(order_id: str, request: Request, admin: dict = Depends(
 # ---------- DOCUMENTS INBOX ----------
 @admin_router.get("/admin/documents")
 async def admin_documents(status: str = "", admin: dict = Depends(require_roles("doc_staff", "staff"))):
+    await cleanup_expired_documents()
     q = {}
     if status:
         q["verificationStatus"] = status
-    docs = await db.documents.find(q, {"_id": 0, "data": 0}).sort("uploadedAt", -1).to_list(1000)
+    docs = await fetch_active_documents(q, {"_id": 0, "data": 0}, sort_by=[("uploadedAt", -1)], limit=1000)
     return docs
 
 @admin_router.get("/admin/documents/{doc_id}/file")
@@ -318,6 +320,9 @@ async def admin_document_file(doc_id: str, admin: dict = Depends(require_roles("
     d = await db.documents.find_one({"id": doc_id})
     if not d:
         raise HTTPException(404, "Document not found")
+    if is_document_expired(d):
+        await db.documents.delete_one({"id": doc_id})
+        raise HTTPException(404, "Document expired and automatically removed after 180 days.")
     headers = {
         "Content-Disposition": f'inline; filename="{d.get("fileName", "document")}"'
     }

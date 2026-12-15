@@ -531,6 +531,11 @@ function OrderDetailDialog({ order, onOpenChange, onReload }) {
                   </div>
                 ))}
               </div>
+              <ul className="mt-3 list-disc pl-5 space-y-1 rounded-xl border border-slate-200/80 bg-slate-50 py-2.5 pr-3 text-xs text-slate-600" data-testid="doc-retention-notice">
+                <li>
+                  Documents uploaded for DSC verification are automatically removed after <span className="font-semibold text-navy-900">180 days</span>.
+                </li>
+              </ul>
             </div>
           </div>
           <div>

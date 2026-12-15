@@ -15,7 +15,9 @@ from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 
 from core import (db, new_id, now_iso, clean, gen_simpldsc_id, gen_order_id,
-                  gen_invoice_no, gen_ticket_id, audit, notify)
+                  gen_invoice_no, gen_ticket_id, audit, notify,
+                  document_expiry_dt, cleanup_expired_documents,
+                  backfill_document_expiry, fetch_active_documents)
 from product_catalog import filter_catalog_products
 from collections import defaultdict, deque
 import time
@@ -1262,7 +1264,7 @@ async def customer_order_detail(order_id: str, user: dict = Depends(get_current_
     if not order:
         raise HTTPException(404, "Order not found")
     history = await db.order_status_history.find({"orderId": order_id}, {"_id": 0}).sort("timestamp", 1).to_list(200)
-    docs = await db.documents.find({"orderId": order_id}, {"_id": 0}).to_list(100)
+    docs = await fetch_active_documents({"orderId": order_id}, {"_id": 0}, limit=100)
     return {"order": order, "history": history, "documents": docs}
 
 
@@ -1291,7 +1293,8 @@ async def upload_document(order_id: str, documentType: str = Form(...), file: Up
                                     "verificationStatus": {"$in": replace_statuses}})
     doc = {"id": new_id(), "orderId": order_id, "userId": user["id"], "simplDscId": user["simplDscId"],
            "documentType": documentType, "fileName": safe_filename, "contentType": file.content_type,
-           "data": b64, "uploadedAt": now_iso(), "verificationStatus": "Uploaded",
+           "data": b64, "uploadedAt": now_iso(), "expiresAt": document_expiry_dt(),
+           "verificationStatus": "Uploaded",
            "rejectionReason": None, "verifiedBy": None, "verifiedAt": None}
     await db.documents.insert_one(doc)
     # update order doc status and restart workflow from the beginning on re-upload
@@ -1698,6 +1701,12 @@ async def _scheduler():
             await run_expiry_check()
         except Exception as e:
             logger.error(f"expiry check failed: {e}")
+        try:
+            deleted = await cleanup_expired_documents()
+            if deleted:
+                logger.info(f"[DOC-RETENTION] Automatically removed {deleted} document(s) older than 180 days")
+        except Exception as e:
+            logger.error(f"document retention cleanup failed: {e}")
         await asyncio.sleep(6 * 3600)
 
 @app.on_event("startup")
@@ -1717,12 +1726,20 @@ async def on_startup():
         await db.invoices.create_index("orderId")
         await db.payments.create_index("orderId")
         await db.documents.create_index("orderId")
+        await db.documents.create_index("expiresAt", expireAfterSeconds=0)
         await db.dscs.create_index("userId")
         await db.product_images.create_index("id", unique=True)
         await db.used_widget_tokens.create_index("token", unique=True, sparse=True)
         await db.blogs.create_index("slug", unique=True)
     except Exception as e:
         logger.warning(f"Index creation warning: {e}")
+    try:
+        deleted_docs = await cleanup_expired_documents()
+        backfilled_docs = await backfill_document_expiry()
+        if deleted_docs or backfilled_docs:
+            logger.info(f"[DOC-RETENTION] Startup cleanup deleted={deleted_docs}, backfilled_ttl={backfilled_docs}")
+    except Exception as e:
+        logger.warning(f"Document retention startup warning: {e}")
     try:
         asyncio.create_task(_scheduler())
     except Exception as e:
